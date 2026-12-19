@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Font Changer Test Fixtures</title>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; padding: 20px; max-width: 800px; margin: 0 auto; }
+    h1 { color: #1a1a2e; }
+    .category { margin-bottom: 32px; }
+    .category h2 { color: #3b82f6; border-bottom: 1px solid #e0e0e0; padding-bottom: 8px; }
+    ul { list-style: none; padding: 0; }
+    li { margin: 8px 0; }
+    a { color: #2563eb; text-decoration: none; font-size: 15px; }
+    a:hover { text-decoration: underline; }
+    .badge { display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 11px; font-weight: 600; margin-right: 8px; }
+    .badge-shadow { background: #dbeafe; color: #1e40af; }
+    .badge-iframe { background: #fef3c7; color: #92400e; }
+    .badge-unsupported { background: #fecaca; color: #991b1b; }
+    .note { color: #6b7280; font-size: 13px; margin-top: 4px; }
+  </style>
+</head>
+<body>
+  <h1>Font Changer Milestone 2 — Test Fixtures</h1>
+  <p>Open these pages in Chrome with the extension loaded to test Shadow DOM and iframe support.</p>
+
+  <div class="category">
+    <h2><span class="badge badge-shadow">Shadow DOM</span> Shadow DOM Fixtures</h2>
+    <ul>
+      <li><a href="/shadow-dom-light.html">Light DOM Only</a> <span class="note">— Baseline, no shadow roots</span></li>
+      <li><a href="/shadow-dom-existing.html">Existing Open Shadow Roots</a> <span class="note">— Roots attached before extension loads</span></li>
+      <li><a href="/shadow-dom-dynamic.html">Dynamic Shadow Roots</a> <span class="note">— Roots created after page load</span></li>
+      <li><a href="/shadow-dom-closed.html">Closed Shadow Root</a> <span class="note">— Explicitly unsupported</span></li>
+    </ul>
+  </div>
+
+  <div class="category">
+    <h2><span class="badge badge-iframe">Iframe</span> Iframe Fixtures</h2>
+    <ul>
+      <li><a href="/iframe-initial.html">Initial Iframes</a> <span class="note">— Iframes present at page load</span></li>
+      <li><a href="/iframe-dynamic.html">Dynamic Iframes</a> <span class="note">— Iframes appended after load</span></li>
+      <li><a href="/iframe-content.html">Iframe Content (Same Origin)</a> <span class="note">— Standalone iframe content</span></li>
+    </ul>
+  </div>
+
+  <div class="category">
+    <h2>Cross-Origin Testing</h2>
+    <p>Start the server on port 8081 for cross-origin tests:</p>
+    <pre>node tests/fixtures/server.js 8081</pre>
+    <p>Then access <a href="http://localhost:8081/cross-origin.html">http://localhost:8081/cross-origin.html</a></p>
+  </div>
+</body>
+</html>

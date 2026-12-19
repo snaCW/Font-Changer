@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Shadow DOM Test - Closed Shadow Root (Unsupported)</title>
+  <style>
+    body { font-family: Georgia, serif; padding: 20px; background: #fafafa; }
+    .label { background: #fecaca; color: #991b1b; padding: 4px 8px; border-radius: 4px; font-size: 12px; display: inline-block; margin-bottom: 12px; }
+    .host { border: 2px solid #ef4444; border-radius: 8px; padding: 16px; margin: 16px 0; background: #fef2f2; }
+    .host h3 { margin-top: 0; color: #ef4444; }
+    .warning { background: #fef3c7; border: 1px solid #f59e0b; padding: 12px; border-radius: 8px; margin: 16px 0; }
+  </style>
+</head>
+<body>
+  <span class="label">CLOSED SHADOW ROOT (Explicitly Unsupported)</span>
+
+  <div class="warning">
+    <strong>Note:</strong> Closed shadow roots are explicitly <em>not supported</em> by this milestone.
+    The extension cannot penetrate closed shadow roots. This fixture documents the limitation.
+    Any content inside a closed shadow root will <strong>not</strong> receive the extension's font.
+  </div>
+
+  <h1>Light DOM Heading</h1>
+  <p>This paragraph is in the light DOM and should receive the extension font.</p>
+
+  <div class="host" id="closed-host">
+    <h3>Closed Shadow Host</h3>
+    <p>Shadow root is closed - extension cannot access it.</p>
+  </div>
+
+  <div class="host" id="mixed-host">
+    <h3>Mixed: Open + Closed</h3>
+    <p>Outer is open, inner is closed.</p>
+    <div id="open-inner"></div>
+  </div>
+
+  <script>
+    // Closed shadow root - explicitly unsupported
+    const closedHost = document.getElementById('closed-host');
+    const closedShadow = closedHost.attachShadow({ mode: 'closed' });
+    closedShadow.innerHTML = `
+      <style>
+        :host { display: block; font-family: 'Courier New', monospace; }
+        p { color: #991b1b; }
+      </style>
+      <p>This is inside a CLOSED shadow root.</p>
+      <p>The extension CANNOT style this content.</p>
+      <button>Button in Closed Shadow</button>
+      <input type="text" placeholder="Input in Closed Shadow">
+    `;
+
+    // Mixed: open outer, closed inner
+    const mixedHost = document.getElementById('mixed-host');
+    const openShadow = mixedHost.attachShadow({ mode: 'open' });
+    const closedInnerHost = document.createElement('div');
+    closedInnerHost.id = 'closed-inner';
+    openShadow.appendChild(closedInnerHost);
+
+    const openStyle = document.createElement('style');
+    openStyle.textContent = `
+      :host { display: block; font-family: Arial, sans-serif; }
+      p { color: #2563eb; }
+    `;
+    openShadow.appendChild(openStyle);
+
+    const openP = document.createElement('p');
+    openP.textContent = 'This is in an OPEN shadow root (should be styled).';
+    openShadow.appendChild(openP);
+
+    // Closed inner
+    const closedInner = closedInnerHost.attachShadow({ mode: 'closed' });
+    closedInner.innerHTML = `
+      <style>
+        p { color: #991b1b; font-family: 'Courier New', monospace; }
+      </style>
+      <p>This is in a CLOSED shadow root inside an open one.</p>
+      <p>The extension CANNOT style this nested closed content.</p>
+    `;
+
+    // Verify closed shadow root is inaccessible
+    console.log('Closed shadow root:', closedHost.shadowRoot); // null
+    console.log('Open shadow root:', mixedHost.shadowRoot); // ShadowRoot
+    console.log('Closed inner shadow root:', closedInnerHost.shadowRoot); // null
+  </script>
+</body>
+</html>

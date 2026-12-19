@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Shadow DOM Test - Dynamic Shadow Roots</title>
+  <style>
+    body { font-family: Georgia, serif; padding: 20px; background: #fafafa; }
+    .label { background: #e0e0e0; padding: 4px 8px; border-radius: 4px; font-size: 12px; display: inline-block; margin-bottom: 12px; }
+    .host { border: 2px solid #f59e0b; border-radius: 8px; padding: 16px; margin: 16px 0; background: white; }
+    .host h3 { margin-top: 0; color: #f59e0b; }
+    button { font-size: 14px; padding: 8px 16px; background: #f59e0b; color: white; border: none; border-radius: 4px; cursor: pointer; margin-right: 8px; margin-bottom: 8px; }
+    button:hover { background: #d97706; }
+  </style>
+</head>
+<body>
+  <span class="label">DYNAMIC SHADOW ROOTS (created after page load)</span>
+  <h1>Light DOM Heading</h1>
+  <p>This paragraph is in the light DOM.</p>
+
+  <button id="create-shadow-1">Create Shadow Root on New Host</button>
+  <button id="create-shadow-2">Attach Shadow Root to Existing Host</button>
+  <button id="create-nested">Create Nested Shadow Root</button>
+  <button id="create-multiple">Create Multiple Independent Roots</button>
+  <button id="add-to-styled">Add Element to Already-Styled Root</button>
+
+  <div class="host" id="dynamic-host-1">
+    <h3>Dynamic Host 1 (created after extension loads)</h3>
+    <p>Host element exists, shadow root will be attached dynamically.</p>
+  </div>
+
+  <div class="host" id="dynamic-host-2">
+    <h3>Dynamic Host 2 (existing host, later shadow attachment)</h3>
+    <p>This host exists from page load, shadow root attached later.</p>
+  </div>
+
+  <div class="host" id="dynamic-host-3">
+    <h3>Dynamic Host 3 (for nested)</h3>
+  </div>
+
+  <div class="host" id="dynamic-host-4">
+    <h3>Dynamic Host 4 (for multiple)</h3>
+  </div>
+
+  <div class="host" id="dynamic-host-5">
+    <h3>Dynamic Host 5 (already styled)</h3>
+    <p>This shadow root gets styled, then we add more content.</p>
+  </div>
+
+  <div id="dynamic-container"></div>
+
+  <script>
+    let shadowCount = 0;
+
+    // 1. Create shadow root on newly inserted host
+    document.getElementById('create-shadow-1').addEventListener('click', () => {
+      const host = document.createElement('div');
+      host.className = 'host';
+      host.innerHTML = '<h3>New Host ' + (++shadowCount) + ' (inserted dynamically)</h3>';
+      document.getElementById('dynamic-container').appendChild(host);
+
+      const shadow = host.attachShadow({ mode: 'open' });
+      shadow.innerHTML = `
+        <style>
+          :host { display: block; font-family: 'Comic Sans MS', cursive; }
+          p { color: #dc2626; }
+        </style>
+        <p>Shadow root created on dynamically inserted host.</p>
+        <button>Button in Dynamic Shadow</button>
+        <input type="text" placeholder="Input in Dynamic Shadow">
+      `;
+    });
+
+    // 2. Attach shadow root to already-connected host
+    document.getElementById('create-shadow-2').addEventListener('click', () => {
+      const host = document.getElementById('dynamic-host-2');
+      if (host.shadowRoot) {
+        alert('Shadow root already attached!');
+        return;
+      }
+      const shadow = host.attachShadow({ mode: 'open' });
+      shadow.innerHTML = `
+        <style>
+          :host { display: block; font-family: 'Impact', fantasy; }
+          p { color: #7c2d12; }
+        </style>
+        <p>Shadow root attached to already-connected host at ${new Date().toLocaleTimeString()}.</p>
+        <button>Button in Late-Attached Shadow</button>
+        <input type="text" placeholder="Input in Late-Attached Shadow">
+      `;
+    });
+
+    // 3. Create nested shadow root
+    document.getElementById('create-nested').addEventListener('click', () => {
+      const host = document.getElementById('dynamic-host-3');
+      if (!host.shadowRoot) {
+        const outer = host.attachShadow({ mode: 'open' });
+        outer.innerHTML = `
+          <style>
+            :host { display: block; font-family: 'Trebuchet MS', sans-serif; border: 1px dashed #888; padding: 12px; }
+            p { color: #4b5563; }
+          </style>
+          <p>Outer shadow root created.</p>
+          <div id="nested-dynamic-${shadowCount}"></div>
+        `;
+      }
+      const outer = host.shadowRoot;
+      const nestedHost = document.createElement('div');
+      nestedHost.id = 'nested-dynamic-' + shadowCount++;
+      outer.querySelector('#nested-dynamic-' + (shadowCount - 1)).appendChild(nestedHost);
+
+      const nested = nestedHost.attachShadow({ mode: 'open' });
+      nested.innerHTML = `
+        <style>
+          p { color: #be185d; font-family: 'Courier New', monospace; }
+        </style>
+        <p>Nested shadow root created dynamically inside outer shadow root.</p>
+      `;
+    });
+
+    // 4. Create multiple independent shadow roots
+    document.getElementById('create-multiple').addEventListener('click', () => {
+      for (let i = 0; i < 3; i++) {
+        const host = document.createElement('div');
+        host.className = 'host';
+        host.innerHTML = `<h3>Multiple Root ${++shadowCount}</h3>`;
+        document.getElementById('dynamic-container').appendChild(host);
+
+        const shadow = host.attachShadow({ mode: 'open' });
+        shadow.innerHTML = `
+          <style>
+            :host { display: block; font-family: 'Georgia', serif; }
+            p { color: #${Math.floor(Math.random()*16777215).toString(16).padStart(6, '0')}; }
+          </style>
+          <p>Independent shadow root #${shadowCount}.</p>
+        `;
+      }
+    });
+
+    // 5. Add element to already-styled shadow root
+    let styledShadow = null;
+    document.getElementById('add-to-styled').addEventListener('click', () => {
+      const host = document.getElementById('dynamic-host-5');
+      if (!host.shadowRoot) {
+        const shadow = host.attachShadow({ mode: 'open' });
+        styledShadow = shadow;
+        shadow.innerHTML = `
+          <style>
+            :host { display: block; font-family: 'Verdana', sans-serif; }
+            p { color: #1d4ed8; }
+            .dynamic-added { color: #dc2626; font-weight: bold; }
+          </style>
+          <p>Shadow root created and styled.</p>
+        `;
+        return;
+      }
+
+      if (styledShadow) {
+        const p = document.createElement('p');
+        p.className = 'dynamic-added';
+        p.textContent = 'Dynamically added at ' + new Date().toLocaleTimeString();
+        styledShadow.appendChild(p);
+      }
+    });
+  </script>
+</body>
+</html>

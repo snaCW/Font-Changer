@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Shadow DOM Test - Light DOM Only</title>
+  <style>
+    body { font-family: Georgia, serif; padding: 20px; background: #fafafa; }
+    .label { background: #e0e0e0; padding: 4px 8px; border-radius: 4px; font-size: 12px; display: inline-block; margin-bottom: 12px; }
+    h1 { font-size: 32px; margin-bottom: 16px; }
+    p { font-size: 16px; line-height: 1.6; margin-bottom: 16px; }
+    button { font-size: 14px; padding: 8px 16px; background: #3b82f6; color: white; border: none; border-radius: 4px; cursor: pointer; margin-right: 8px; }
+    button:hover { background: #2563eb; }
+    input, select, textarea { font-size: 14px; padding: 8px; border: 1px solid #ccc; border-radius: 4px; margin-right: 8px; margin-bottom: 8px; }
+    .custom-font { font-family: 'Courier New', monospace !important; color: #dc3545; }
+  </style>
+</head>
+<body>
+  <span class="label">LIGHT DOM ONLY</span>
+  <h1>Light DOM Heading</h1>
+  <p>This paragraph is in the light DOM. It should receive the extension font when applied.</p>
+  <p class="custom-font">This paragraph has an inline font-family declaration (Courier New) that should be overridden by the extension's !important rule.</p>
+  <button>Light DOM Button</button>
+  <input type="text" placeholder="Light DOM input">
+  <select>
+    <option>Light DOM Select</option>
+    <option>Option 2</option>
+  </select>
+  <textarea placeholder="Light DOM textarea"></textarea>
+  <hr style="margin: 24px 0;">
+  <h2>Dynamic Elements</h2>
+  <button id="add-paragraph">Add Paragraph</button>
+  <button id="add-button">Add Button</button>
+  <div id="dynamic-container"></div>
+
+  <script>
+    document.getElementById('add-paragraph').addEventListener('click', () => {
+      const p = document.createElement('p');
+      p.textContent = 'Dynamically added paragraph at ' + new Date().toLocaleTimeString();
+      document.getElementById('dynamic-container').appendChild(p);
+    });
+
+    document.getElementById('add-button').addEventListener('click', () => {
+      const btn = document.createElement('button');
+      btn.textContent = 'Dynamic Button ' + Date.now();
+      document.getElementById('dynamic-container').appendChild(btn);
+    });
+  </script>
+</body>
+</html>

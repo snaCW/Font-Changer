@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Shadow DOM Test - Existing Open Shadow Root</title>
+  <style>
+    body { font-family: Georgia, serif; padding: 20px; background: #fafafa; }
+    .label { background: #e0e0e0; padding: 4px 8px; border-radius: 4px; font-size: 12px; display: inline-block; margin-bottom: 12px; }
+    .host { border: 2px solid #3b82f6; border-radius: 8px; padding: 16px; margin: 16px 0; background: white; }
+    .host h3 { margin-top: 0; color: #3b82f6; }
+  </style>
+</head>
+<body>
+  <span class="label">EXISTING OPEN SHADOW ROOT (attached before extension loads)</span>
+  <h1>Light DOM Heading</h1>
+  <p>This paragraph is in the light DOM.</p>
+
+  <div class="host" id="shadow-host-1">
+    <h3>Shadow Host 1 (existing open shadow root)</h3>
+    <p id="shadow-content-1">Content inside existing shadow root.</p>
+  </div>
+
+  <div class="host" id="shadow-host-2">
+    <h3>Shadow Host 2 (another existing open shadow root)</h3>
+    <p id="shadow-content-2">Another shadow root with different content.</p>
+    <button>Button in Shadow DOM</button>
+    <input type="text" placeholder="Input in Shadow DOM">
+  </div>
+
+  <div class="host" id="shadow-host-3">
+    <h3>Shadow Host 3 (nested shadow roots)</h3>
+    <div id="nested-host"></div>
+  </div>
+
+  <script>
+    // Shadow Host 1 - existing open shadow root
+    const shadow1 = document.getElementById('shadow-host-1').attachShadow({ mode: 'open' });
+    shadow1.innerHTML = `
+      <style>
+        :host { display: block; font-family: 'Times New Roman', serif; }
+        p { color: #2563eb; font-size: 15px; }
+        button { background: #2563eb; color: white; border: none; padding: 8px 16px; border-radius: 4px; cursor: pointer; }
+        input { padding: 8px; border: 1px solid #2563eb; border-radius: 4px; }
+      </style>
+      <p>This paragraph is inside Shadow Root 1 (open). It has its own styles.</p>
+      <p class="custom" style="font-family: 'Courier New', monospace; color: #dc3545;">This has inline Courier New that should be overridden.</p>
+      <button>Shadow DOM Button 1</button>
+      <input type="text" placeholder="Shadow DOM Input 1">
+    `;
+
+    // Shadow Host 2 - another existing open shadow root
+    const shadow2 = document.getElementById('shadow-host-2').attachShadow({ mode: 'open' });
+    shadow2.innerHTML = `
+      <style>
+        :host { display: block; font-family: Arial, sans-serif; }
+        p { color: #059669; font-size: 15px; }
+        button { background: #059669; color: white; border: none; padding: 8px 16px; border-radius: 4px; cursor: pointer; }
+        input { padding: 8px; border: 1px solid #059669; border-radius: 4px; }
+      </style>
+      <p>This paragraph is inside Shadow Root 2 (open).</p>
+      <button>Shadow DOM Button 2</button>
+      <input type="text" placeholder="Shadow DOM Input 2">
+    `;
+
+    // Shadow Host 3 - with nested shadow root
+    const shadow3 = document.getElementById('shadow-host-3').attachShadow({ mode: 'open' });
+    const nestedHost = document.createElement('div');
+    nestedHost.id = 'nested-inner';
+    shadow3.appendChild(nestedHost);
+
+    const nestedStyle = document.createElement('style');
+    nestedStyle.textContent = `
+      :host { display: block; font-family: Verdana, sans-serif; border: 1px dashed #888; padding: 12px; margin-top: 12px; }
+      p { color: #7c3aed; }
+    `;
+    shadow3.appendChild(nestedStyle);
+
+    const nestedP = document.createElement('p');
+    nestedP.textContent = 'This is in Shadow Root 3 (outer).';
+    shadow3.appendChild(nestedP);
+
+    // Nested shadow root inside shadow root 3
+    const nestedShadow = nestedHost.attachShadow({ mode: 'open' });
+    nestedShadow.innerHTML = `
+      <style>
+        p { color: #db2777; font-family: 'Georgia', serif; }
+        .nested-deep { font-family: 'Courier New', monospace; color: #dc3545; }
+      </style>
+      <p>This is in a NESTED Shadow Root (open inside open).</p>
+      <p class="nested-deep">Nested with inline Courier New.</p>
+    `;
+
+    console.log('All existing shadow roots attached');
+  </script>
+</body>
+</html>

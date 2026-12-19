@@ -1,0 +1,17 @@
+# Python virtual environments and generated files
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+
+# Local Claude Code configuration
+.claude/settings.local.json
+
+# Generated browser-test reports
+playwright-report/
+test-results/
+
+# OS-generated files
+.DS_Store
+Thumbs.db

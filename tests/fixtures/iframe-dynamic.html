@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Iframe Test - Dynamic Iframes</title>
+  <style>
+    body { font-family: Georgia, serif; padding: 20px; background: #fafafa; }
+    .label { background: #e0e0e0; padding: 4px 8px; border-radius: 4px; font-size: 12px; display: inline-block; margin-bottom: 12px; }
+    .host { border: 2px solid #f59e0b; border-radius: 8px; padding: 16px; margin: 16px 0; background: white; }
+    .host h3 { margin-top: 0; color: #f59e0b; }
+    iframe { border: 2px solid #f59e0b; border-radius: 4px; width: 100%; height: 300px; background: white; }
+    button { font-size: 14px; padding: 8px 16px; background: #f59e0b; color: white; border: none; border-radius: 4px; cursor: pointer; margin-right: 8px; margin-bottom: 8px; }
+    button:hover { background: #d97706; }
+    #dynamic-iframes { margin-top: 16px; }
+  </style>
+</head>
+<body>
+  <span class="label">DYNAMIC IFRAMES (appended after page load)</span>
+  <h1>Parent Page Heading</h1>
+  <p>This paragraph is in the parent page (light DOM).</p>
+
+  <button id="add-same-origin">Add Same-Origin Iframe</button>
+  <button id="add-cross-origin">Add Cross-Origin Iframe</button>
+  <button id="add-about-blank">Add about:blank Iframe</button>
+  <button id="add-nested">Add Nested Iframe (in new iframe)</button>
+  <button id="remove-last">Remove Last Iframe</button>
+  <button id="navigate-first">Navigate First Iframe</button>
+
+  <div id="dynamic-iframes"></div>
+
+  <script>
+    let iframeCount = 0;
+    const container = document.getElementById('dynamic-iframes');
+
+    function createIframe(src, label) {
+      const wrapper = document.createElement('div');
+      wrapper.className = 'host';
+      wrapper.style.marginBottom = '16px';
+
+      const title = document.createElement('h3');
+      title.textContent = label + ' #' + (++iframeCount);
+      wrapper.appendChild(title);
+
+      const iframe = document.createElement('iframe');
+      iframe.src = src;
+      iframe.style.cssText = 'border: 2px solid #f59e0b; border-radius: 4px; width: 100%; height: 300px; background: white;';
+      wrapper.appendChild(iframe);
+
+      container.appendChild(wrapper);
+      return iframe;
+    }
+
+    document.getElementById('add-same-origin').addEventListener('click', () => {
+      createIframe('iframe-content.html', 'Dynamic Same-Origin');
+    });
+
+    document.getElementById('add-cross-origin').addEventListener('click', () => {
+      createIframe('http://localhost:8081/cross-origin.html', 'Dynamic Cross-Origin');
+    });
+
+    document.getElementById('add-about-blank').addEventListener('click', () => {
+      const iframe = createIframe('about:blank', 'about:blank');
+      // Write content to about:blank iframe
+      iframe.onload = () => {
+        try {
+          iframe.contentDocument.write(`
+            <!DOCTYPE html>
+            <html><head><title>about:blank iframe</title>
+            <style>body{font-family:'Courier New',monospace;padding:20px;background:#f3f4f6;margin:0;}
+            .label{background:#6b7280;color:white;padding:4px 8px;border-radius:4px;font-size:12px;display:inline-block;margin-bottom:12px;}
+            </style></head>
+            <body><span class="label">ABOUT:BLANK IFRAME</span>
+            <h1>About:Blank Iframe</h1>
+            <p>This iframe was created with about:blank and content written via document.write.</p>
+            <button>Button in about:blank</button>
+            <input type="text" placeholder="Input in about:blank">
+            </body></html>
+          `);
+          iframe.contentDocument.close();
+        } catch (e) {
+          console.error('Failed to write to about:blank:', e.name);
+        }
+      };
+    });
+
+    document.getElementById('add-nested').addEventListener('click', () => {
+      const iframe = createIframe('iframe-content.html', 'Parent for Nested');
+      iframe.onload = () => {
+        try {
+          const nestedFrame = iframe.contentDocument.createElement('iframe');
+          nestedFrame.src = 'iframe-content.html';
+          nestedFrame.style.cssText = 'border: 2px solid #8b5cf6; border-radius: 4px; width: 100%; height: 200px; background: white; margin-top: 10px;';
+          iframe.contentDocument.body.appendChild(nestedFrame);
+        } catch (e) {
+          console.error('Failed to create nested iframe:', e.name);
+        }
+      };
+    });
+
+    document.getElementById('remove-last').addEventListener('click', () => {
+      const wrappers = container.querySelectorAll('.host');
+      if (wrappers.length > 0) {
+        wrappers[wrappers.length - 1].remove();
+        iframeCount--;
+      }
+    });
+
+    document.getElementById('navigate-first').addEventListener('click', () => {
+      const firstIframe = container.querySelector('iframe');
+      if (firstIframe) {
+        firstIframe.src = firstIframe.src.includes('iframe-content.html')
+          ? 'http://localhost:8081/cross-origin.html'
+          : 'iframe-content.html';
+      }
+    });
+  </script>
+</body>
+</html>

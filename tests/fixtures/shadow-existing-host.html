@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Shadow DOM Test - Attach to Already-Connected Host</title>
+  <style>
+    body { font-family: Georgia, serif; padding: 20px; background: #fafafa; }
+    .label { background: #65a30d; color: white; padding: 4px 8px; border-radius: 4px; font-size: 12px; display: inline-block; margin-bottom: 12px; }
+    .host { border: 2px solid #65a30d; border-radius: 8px; padding: 16px; margin: 16px 0; background: white; }
+    .host h3 { margin-top: 0; color: #65a30d; }
+    button { font-size: 14px; padding: 8px 16px; background: #65a30d; color: white; border: none; border-radius: 4px; cursor: pointer; margin-right: 8px; margin-bottom: 8px; }
+    button:hover { background: #4d7c0f; }
+    #log { background: #1e293b; color: #e2e8f0; padding: 12px; border-radius: 4px; font-family: monospace; font-size: 12px; max-height: 300px; overflow: auto; }
+    .status-ok { color: #4ade80; }
+    .status-err { color: #f87171; }
+    .diag { font-size: 11px; color: #94a3b8; margin: 4px 0; }
+  </style>
+</head>
+<body>
+  <span class="label">TEST: Shadow root attached to already-connected host (MAIN-world hook should catch)</span>
+  <h1>Light DOM Heading</h1>
+  <p>This page has hosts that exist from page load. Shadow roots are attached later via button clicks.</p>
+  <p>The MAIN-world hook should detect these attachShadow calls even though the host was already in the DOM.</p>
+
+  <!-- Self-diagnosis indicator -->
+  <div id="diag" class="diag">
+    <span class="status-ok" id="diag-script">○ Script executing</span>
+    <span id="diag-dom">○ DOM ready</span>
+    <span id="diag-buttons">○ Buttons found</span>
+    <span id="diag-handlers">○ Handlers attached</span>
+  </div>
+
+  <div class="host" id="host-1">
+    <h3>Host 1 (exists from load)</h3>
+    <p>Click button to attach shadow root.</p>
+  </div>
+
+  <div class="host" id="host-2">
+    <h3>Host 2 (exists from load)</h3>
+    <p>Click button to attach shadow root.</p>
+  </div>
+
+  <div class="host" id="host-3">
+    <h3>Host 3 (exists from load) - Nested</h3>
+    <p>Click button to attach outer, then nested shadow root.</p>
+  </div>
+
+  <button id="attach-1">Attach Shadow to Host 1</button>
+  <button id="attach-2">Attach Shadow to Host 2</button>
+  <button id="attach-nested">Attach Nested Shadow to Host 3</button>
+
+  <h3>Event Log</h3>
+  <div id="log"></div>
+
+  <script>
+    // Self-diagnosis: mark script as executing
+    const diagScript = document.getElementById('diag-script');
+    const diagDom = document.getElementById('diag-dom');
+    const diagButtons = document.getElementById('diag-buttons');
+    const diagHandlers = document.getElementById('diag-handlers');
+
+    const log = document.getElementById('log');
+    function addLog(msg) {
+      const time = new Date().toLocaleTimeString();
+      log.textContent += `[${time}] ${msg}\n`;
+      log.scrollTop = log.scrollHeight;
+    }
+
+    function setDiagSuccess(el, msg) {
+      if (el) {
+        el.textContent = '✓ ' + msg;
+        el.className = 'status-ok';
+      }
+    }
+
+    function setDiagError(el, msg) {
+      if (el) {
+        el.textContent = '✗ ' + msg;
+        el.className = 'status-err';
+      }
+    }
+
+    // Immediately log that script is running
+    try {
+      addLog('INIT: Fixture script started');
+      setDiagSuccess(diagScript, 'Script executing');
+    } catch (e) {
+      console.error('Fixture init error:', e.name);
+      setDiagError(diagScript, 'Script error: ' + e.name);
+    }
+
+    // Wait for DOM to be ready (buttons might not exist if script runs too early)
+    let initHandlersDone = false;
+    function initHandlers() {
+      // Idempotency guard: prevent double initialization
+      if (initHandlersDone) {
+        addLog('INIT: Already initialized, skipping');
+        return;
+      }
+      initHandlersDone = true;
+
+      try {
+        // Verify DOM elements exist
+        const btn1 = document.getElementById('attach-1');
+        const btn2 = document.getElementById('attach-2');
+        const btn3 = document.getElementById('attach-nested');
+        const host1 = document.getElementById('host-1');
+        const host2 = document.getElementById('host-2');
+        const host3 = document.getElementById('host-3');
+
+        if (!btn1 || !btn2 || !btn3 || !host1 || !host2 || !host3) {
+          throw new Error('Required DOM elements not found');
+        }
+        addLog('INIT: DOM elements verified');
+        setDiagSuccess(diagDom, 'DOM ready');
+        setDiagSuccess(diagButtons, 'Buttons found');
+
+        // Host 1 - simple shadow attachment
+        btn1.addEventListener('click', () => {
+          try {
+            const host = document.getElementById('host-1');
+            if (host.shadowRoot) {
+              addLog('Host 1: Shadow root already attached');
+              return;
+            }
+            const shadow = host.attachShadow({ mode: 'open' });
+            shadow.innerHTML = `
+              <style>
+                :host { display: block; font-family: 'Comic Sans MS', cursive; border: 1px dashed #888; padding: 12px; }
+                p { color: #65a30d; }
+              </style>
+              <p>Shadow root attached to already-connected host at ${new Date().toLocaleTimeString()}.</p>
+              <button>Button in Shadow</button>
+              <input type="text" placeholder="Input in Shadow">
+            `;
+            addLog('Host 1: Shadow root attached via attachShadow()');
+          } catch (e) {
+            addLog('Host 1 ERROR: ' + e.name);
+            console.error('Host 1 attach error:', e.name);
+          }
+        });
+
+        // Host 2 - shadow attachment with slotted content
+        btn2.addEventListener('click', () => {
+          try {
+            const host = document.getElementById('host-2');
+            if (host.shadowRoot) {
+              addLog('Host 2: Shadow root already attached');
+              return;
+            }
+            const shadow = host.attachShadow({ mode: 'open' });
+            shadow.innerHTML = `
+              <style>
+                :host { display: block; font-family: 'Impact', fantasy; border: 1px dashed #888; padding: 12px; }
+                ::slotted(*) { border: 2px solid #65a30d; padding: 8px; margin: 4px 0; }
+                p { color: #4d7c0f; }
+              </style>
+              <p>Shadow root with slotted content.</p>
+              <slot></slot>
+            `;
+            // Add slotted content
+            const slotted = document.createElement('div');
+            slotted.textContent = 'Slotted content (light DOM child)';
+            slotted.slot = '';
+            host.appendChild(slotted);
+            addLog('Host 2: Shadow root attached with slotted content');
+          } catch (e) {
+            addLog('Host 2 ERROR: ' + e.name);
+            console.error('Host 2 attach error:', e.name);
+          }
+        });
+
+        // Host 3 - nested shadow roots
+        btn3.addEventListener('click', () => {
+          try {
+            const host = document.getElementById('host-3');
+            if (host.shadowRoot) {
+              addLog('Host 3: Outer shadow root already attached');
+              return;
+            }
+            const outer = host.attachShadow({ mode: 'open' });
+            outer.innerHTML = `
+              <style>
+                :host { display: block; font-family: 'Trebuchet MS', sans-serif; border: 1px dashed #888; padding: 12px; }
+                p { color: #4d7c0f; }
+              </style>
+              <p>Outer shadow root attached.</p>
+              <div id="nested-host-container"></div>
+            `;
+
+            // Now attach nested shadow root inside outer
+            setTimeout(() => {
+              try {
+                const nestedHost = document.createElement('div');
+                nestedHost.id = 'nested-host';
+                const container = outer.querySelector('#nested-host-container');
+                if (!container) throw new Error('Container not found in outer shadow root');
+                container.appendChild(nestedHost);
+
+                const nested = nestedHost.attachShadow({ mode: 'open' });
+                nested.innerHTML = `
+                  <style>
+                    :host { display: block; font-family: 'Courier New', monospace; border: 1px solid #65a30d; padding: 8px; margin: 8px 0; }
+                    p { color: #65a30d; }
+                  </style>
+                  <p>Nested shadow root attached inside outer shadow root.</p>
+                `;
+                addLog('Host 3: Nested shadow root attached');
+              } catch (e) {
+                addLog('Host 3 nested ERROR: ' + e.name);
+                console.error('Host 3 nested attach error:', e.name);
+              }
+            }, 100);
+          } catch (e) {
+            addLog('Host 3 outer ERROR: ' + e.name);
+            console.error('Host 3 outer attach error:', e.name);
+          }
+        });
+
+        addLog('INIT: All click handlers attached');
+        setDiagSuccess(diagHandlers, 'Handlers attached');
+      } catch (e) {
+        addLog('INIT ERROR: ' + e.name);
+        console.error('Fixture init error:', e.name);
+        setDiagError(diagButtons, 'DOM error: ' + e.name);
+        setDiagError(diagHandlers, 'Handler error: ' + e.name);
+      }
+    }
+
+    // If DOM is already ready, init immediately; otherwise wait
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', initHandlers, { once: true });
+    } else {
+      initHandlers();
+    }
+  </script>
+</body>
+</html>

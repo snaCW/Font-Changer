@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Test - Rapid Profile Changes During Frame Init</title>
+  <style>
+    body { font-family: Georgia, serif; padding: 20px; background: #fafafa; }
+    .label { background: #0891b2; color: white; padding: 4px 8px; border-radius: 4px; font-size: 12px; display: inline-block; margin-bottom: 12px; }
+    .host { border: 2px solid #0891b2; border-radius: 8px; padding: 16px; margin: 16px 0; background: white; }
+    .host h3 { margin-top: 0; color: #0891b2; }
+    iframe { border: 2px solid #0891b2; border-radius: 4px; width: 100%; height: 200px; margin: 8px 0; }
+    button { font-size: 14px; padding: 8px 16px; background: #0891b2; color: white; border: none; border-radius: 4px; cursor: pointer; margin-right: 8px; margin-bottom: 8px; }
+    button:hover { background: #0e7490; }
+    #log { background: #1e293b; color: #e2e8f0; padding: 12px; border-radius: 4px; font-family: monospace; font-size: 12px; max-height: 300px; overflow: auto; }
+  </style>
+</head>
+<body>
+  <span class="label">TEST: Rapid profile changes during frame initialization</span>
+  <h1>Light DOM Heading</h1>
+  <p>This page tests that rapid profile changes (via extension popup) result in the latest profile winning.</p>
+
+  <div class="host">
+    <h3>Iframe for Testing</h3>
+    <iframe id="test-iframe" src="http://localhost:8080/iframe-content.html"></iframe>
+  </div>
+
+  <button id="add-iframe">Add Another Iframe</button>
+  <button id="clear-iframes">Clear Dynamic Iframes</button>
+
+  <div id="dynamic-iframes"></div>
+
+  <h3>Event Log</h3>
+  <div id="log"></div>
+
+  <script>
+    const log = document.getElementById('log');
+    function addLog(msg) {
+      const time = new Date().toLocaleTimeString();
+      log.textContent += `[${time}] ${msg}\n`;
+      log.scrollTop = log.scrollHeight;
+    }
+
+    // Shadow root at load
+    const host = document.createElement('div');
+    host.className = 'host';
+    host.innerHTML = '<h3>Dynamic Shadow Host (at load)</h3>';
+    document.body.insertBefore(host, document.getElementById('dynamic-iframes'));
+
+    const shadow = host.attachShadow({ mode: 'open' });
+    shadow.innerHTML = `
+      <style>
+        :host { display: block; font-family: 'Trebuchet MS', sans-serif; border: 1px dashed #888; padding: 12px; }
+        p { color: #0891b2; }
+      </style>
+      <p>Shadow root at page load.</p>
+    `;
+
+    document.getElementById('add-iframe').addEventListener('click', () => {
+      const iframe = document.createElement('iframe');
+      iframe.src = 'http://localhost:8080/iframe-content.html';
+      iframe.style.cssText = 'border: 2px solid #06b6d4; border-radius: 4px; width: 100%; height: 200px; margin: 8px 0;';
+      document.getElementById('dynamic-iframes').appendChild(iframe);
+      addLog('Added dynamic iframe');
+    });
+
+    document.getElementById('clear-iframes').addEventListener('click', () => {
+      document.getElementById('dynamic-iframes').innerHTML = '';
+      addLog('Cleared dynamic iframes');
+    });
+
+    // Listen for font changes (from extension)
+    let changeCount = 0;
+    const observer = new MutationObserver(() => {
+      changeCount++;
+      addLog(`Font change detected (#${changeCount})`);
+    });
+
+    observer.observe(document.documentElement, { attributes: true, subtree: true, attributeFilter: ['style'] });
+
+    addLog('Page loaded - ready for rapid profile changes');
+  </script>
+</body>
+</html>

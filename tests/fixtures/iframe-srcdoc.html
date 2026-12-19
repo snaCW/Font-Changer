@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Iframe Test - srcdoc frames</title>
+  <style>
+    body { font-family: Georgia, serif; padding: 20px; background: #fafafa; }
+    .label { background: #059669; color: white; padding: 4px 8px; border-radius: 4px; font-size: 12px; display: inline-block; margin-bottom: 12px; }
+    .host { border: 2px solid #059669; border-radius: 8px; padding: 16px; margin: 16px 0; background: white; }
+    .host h3 { margin-top: 0; color: #059669; }
+    iframe { border: 2px solid #059669; border-radius: 4px; width: 100%; height: 200px; margin: 8px 0; }
+    button { font-size: 14px; padding: 8px 16px; background: #059669; color: white; border: none; border-radius: 4px; cursor: pointer; margin-right: 8px; margin-bottom: 8px; }
+    button:hover { background: #047857; }
+  </style>
+</head>
+<body>
+  <span class="label">IFRAME TEST: srcdoc frames (same-origin, no network request)</span>
+  <h1>Light DOM Heading</h1>
+  <p>This page tests srcdoc iframes which are same-origin but have no src URL.</p>
+
+  <div class="host">
+    <h3>Static srcdoc iframe (in HTML)</h3>
+    <iframe id="static-srcdoc" srcdoc="
+      <!DOCTYPE html>
+      <html>
+      <head>
+        <title>Static srcdoc</title>
+        <style>
+          body { font-family: 'Trebuchet MS', sans-serif; padding: 16px; background: #f0fdf4; margin: 0; }
+          .host { border: 1px dashed #888; padding: 12px; margin: 8px 0; }
+          :host { display: block; }
+        </style>
+      </head>
+      <body>
+        <div class='host' id='shadow-host'>
+          <h3>Shadow Host in srcdoc</h3>
+        </div>
+        <p>Static srcdoc iframe content.</p>
+        <script>
+          // Shadow root attached at load
+          const host = document.getElementById('shadow-host');
+          const shadow = host.attachShadow({ mode: 'open' });
+          shadow.innerHTML = \`
+            <style>
+              :host { display: block; font-family: 'Courier New', monospace; border: 1px dashed #888; padding: 12px; }
+              p { color: #059669; }
+            </style>
+            <p>Shadow root in static srcdoc iframe.</p>
+            <button>Button in srcdoc Shadow</button>
+          \`;
+        <\/script>
+      </body>
+      </html>
+    "></iframe>
+  </div>
+
+  <button id="create-srcdoc">Create Dynamic srcdoc Iframe</button>
+  <button id="create-srcdoc-with-shadow">Create srcdoc Iframe with Shadow Root</button>
+
+  <div id="dynamic-iframes"></div>
+
+  <script>
+    // Dynamic srcdoc iframe
+    document.getElementById('create-srcdoc').addEventListener('click', () => {
+      const iframe = document.createElement('iframe');
+      iframe.srcdoc = `
+        <!DOCTYPE html>
+        <html>
+        <head>
+          <title>Dynamic srcdoc</title>
+          <style>
+            body { font-family: 'Verdana', sans-serif; padding: 16px; background: #fef3c7; margin: 0; }
+          </style>
+        </head>
+        <body>
+          <h3>Dynamic srcdoc iframe</h3>
+          <p>Created at ${new Date().toLocaleTimeString()}</p>
+          <div id="shadow-host-dynamic"></div>
+          <script>
+            // Attach shadow root after iframe load
+            setTimeout(() => {
+              const host = document.getElementById('shadow-host-dynamic');
+              const shadow = host.attachShadow({ mode: 'open' });
+              shadow.innerHTML = \`
+                <style>
+                  :host { display: block; font-family: 'Georgia', serif; border: 1px dashed #888; padding: 12px; }
+                  p { color: #d97706; }
+                </style>
+                <p>Shadow root in dynamic srcdoc iframe (attached after load).</p>
+              \`;
+            }, 100);
+          <\/script>
+        </body>
+        </html>
+      `;
+      iframe.style.cssText = 'border: 2px solid #d97706; border-radius: 4px; width: 100%; height: 200px; margin: 8px 0;';
+      document.getElementById('dynamic-iframes').appendChild(iframe);
+    });
+
+    // Dynamic srcdoc iframe with shadow root in initial content
+    document.getElementById('create-srcdoc-with-shadow').addEventListener('click', () => {
+      const iframe = document.createElement('iframe');
+      iframe.srcdoc = `
+        <!DOCTYPE html>
+        <html>
+        <head>
+          <title>Dynamic srcdoc with Shadow</title>
+          <style>
+            body { font-family: 'Arial', sans-serif; padding: 16px; background: #ede9fe; margin: 0; }
+          </style>
+        </head>
+        <body>
+          <h3>Dynamic srcdoc with Shadow Root</h3>
+          <p>Created at ${new Date().toLocaleTimeString()}</p>
+          <div class="host" id="shadow-host-initial"></div>
+          <script>
+            // Shadow root attached at load
+            const host = document.getElementById('shadow-host-initial');
+            const shadow = host.attachShadow({ mode: 'open' });
+            shadow.innerHTML = \`
+              <style>
+                :host { display: block; font-family: 'Impact', fantasy; border: 1px dashed #888; padding: 12px; }
+                p { color: #7c3aed; }
+              </style>
+              <p>Shadow root in srcdoc (attached at load).</p>
+            \`;
+          <\/script>
+        </body>
+        </html>
+      `;
+      iframe.style.cssText = 'border: 2px solid #7c3aed; border-radius: 4px; width: 100%; height: 200px; margin: 8px 0;';
+      document.getElementById('dynamic-iframes').appendChild(iframe);
+    });
+  </script>
+</body>
+</html>

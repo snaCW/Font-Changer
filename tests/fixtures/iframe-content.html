@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Iframe Content - Same Origin</title>
+  <style>
+    body { font-family: 'Times New Roman', serif; padding: 20px; background: #f0f9ff; margin: 0; }
+    .label { background: #3b82f6; color: white; padding: 4px 8px; border-radius: 4px; font-size: 12px; display: inline-block; margin-bottom: 12px; }
+    h1 { color: #1e40af; font-size: 24px; }
+    p { font-size: 15px; line-height: 1.6; }
+    .custom-font { font-family: 'Courier New', monospace !important; color: #dc3545; }
+    button { font-size: 14px; padding: 8px 16px; background: #3b82f6; color: white; border: none; border-radius: 4px; cursor: pointer; margin-right: 8px; }
+    input, select, textarea { font-size: 14px; padding: 8px; border: 1px solid #3b82f6; border-radius: 4px; margin-right: 8px; margin-bottom: 8px; }
+    #dynamic-container { margin-top: 16px; padding: 12px; background: white; border: 1px dashed #3b82f6; border-radius: 4px; }
+  </style>
+</head>
+<body>
+  <span class="label">SAME-ORIGIN IFRAME CONTENT</span>
+  <h1>Iframe Heading</h1>
+  <p>This paragraph is inside a same-origin iframe. It should receive the extension font when <code>applyToIframes</code> is enabled.</p>
+  <p class="custom-font">This has inline Courier New that should be overridden by the extension's !important rule.</p>
+  <button>Iframe Button</button>
+  <input type="text" placeholder="Iframe input">
+  <select>
+    <option>Iframe Select</option>
+    <option>Option 2</option>
+  </select>
+  <textarea placeholder="Iframe textarea"></textarea>
+
+  <div id="dynamic-container">
+    <h3>Dynamic Content in Iframe</h3>
+    <button id="add-iframe-para">Add Paragraph</button>
+    <button id="add-iframe-shadow">Add Shadow Root</button>
+  </div>
+
+  <script>
+    document.getElementById('add-iframe-para').addEventListener('click', () => {
+      const p = document.createElement('p');
+      p.textContent = 'Dynamically added paragraph in iframe at ' + new Date().toLocaleTimeString();
+      document.getElementById('dynamic-container').appendChild(p);
+    });
+
+    document.getElementById('add-iframe-shadow').addEventListener('click', () => {
+      const host = document.createElement('div');
+      host.style.cssText = 'border: 2px solid #f59e0b; padding: 12px; margin-top: 12px; border-radius: 4px; background: white;';
+      host.innerHTML = '<h4>Dynamic Shadow Host in Iframe</h4>';
+      document.getElementById('dynamic-container').appendChild(host);
+
+      const shadow = host.attachShadow({ mode: 'open' });
+      shadow.innerHTML = `
+        <style>
+          :host { display: block; font-family: 'Impact', fantasy; color: #f59e0b; }
+          p { font-family: 'Courier New', monospace; }
+        </style>
+        <p>Shadow root created dynamically inside iframe.</p>
+        <button>Button in Iframe Shadow</button>
+      `;
+    });
+  </script>
+</body>
+</html>

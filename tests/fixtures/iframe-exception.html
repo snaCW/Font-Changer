@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Iframe Test - Frame-Specific Exception Rules</title>
+  <style>
+    body { font-family: Georgia, serif; padding: 20px; background: #fafafa; }
+    .label { background: #db2777; color: white; padding: 4px 8px; border-radius: 4px; font-size: 12px; display: inline-block; margin-bottom: 12px; }
+    .host { border: 2px solid #db2777; border-radius: 8px; padding: 16px; margin: 16px 0; background: white; }
+    .host h3 { margin-top: 0; color: #db2777; }
+    iframe { border: 2px solid #db2777; border-radius: 4px; width: 100%; height: 200px; margin: 8px 0; }
+    .exception-info { background: #fce7f3; border: 1px solid #f9a8d4; border-radius: 4px; padding: 12px; margin: 8px 0; font-family: monospace; font-size: 13px; }
+  </style>
+</head>
+<body>
+  <span class="label">IFRAME TEST: Frame-specific exception rules (configure exception for iframe hostname only)</span>
+  <h1>Light DOM Heading</h1>
+  <p>This page tests that website exception rules apply per-frame based on the frame's hostname.</p>
+
+  <div class="exception-info">
+    <strong>Test Setup:</strong> Configure exception rule for <code>cdn.example.com</code> (or <code>127.0.0.1</code> for local testing)<br>
+    Main frame (localhost) should use DEFAULT font.<br>
+    Iframe (127.0.0.1) should use EXCEPTION font.
+  </div>
+
+  <div class="host">
+    <h3>Main Frame (localhost:8080)</h3>
+    <p>This text should use the DEFAULT profile font.</p>
+    <div id="main-shadow-host"></div>
+  </div>
+
+  <div class="host">
+    <h3>Iframe with Exception Hostname (127.0.0.1:8081) <span style="background: #fef3c7; color: #92400e; padding: 2px 8px; border-radius: 4px; font-size: 11px; font-family: monospace;">127.0.0.1:8081</span></h3>
+    <iframe id="exception-iframe" src="http://127.0.0.1:8081/cross-origin.html"></iframe>
+  </div>
+
+  <div class="host">
+    <h3>Same-Origin Iframe (localhost:8080) - No Exception</h3>
+    <iframe id="same-origin-iframe" src="http://localhost:8080/iframe-content.html"></iframe>
+  </div>
+
+  <script>
+    // Shadow root in main frame
+    const host = document.getElementById('main-shadow-host');
+    const shadow = host.attachShadow({ mode: 'open' });
+    shadow.innerHTML = `
+      <style>
+        :host { display: block; font-family: 'Comic Sans MS', cursive; border: 1px dashed #888; padding: 12px; }
+        p { color: #db2777; }
+      </style>
+      <p>Shadow root in main frame (should use DEFAULT font).</p>
+      <button>Button in Main Shadow</button>
+    `;
+  </script>
+</body>
+</html>

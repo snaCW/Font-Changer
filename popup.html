@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Font Changer</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <div class="container">
+    <header class="popup-header">
+      <h1>Font Changer</h1>
+      <button id="open-settings" class="icon-btn" title="Open Options" aria-label="Open Options">⚙</button>
+    </header>
+
+    <section class="active-profile" id="active-profile" aria-labelledby="active-profile-name">
+      <p class="section-label">Active profile</p>
+      <div class="active-head">
+        <span class="active-icon" id="active-icon" aria-hidden="true">🎨</span>
+        <div class="active-text">
+          <h2 id="active-profile-name">Loading…</h2>
+          <p id="active-profile-summary" class="muted"></p>
+        </div>
+      </div>
+    </section>
+
+    <section class="site-section" aria-labelledby="site-label">
+      <p class="section-label" id="site-label">Current site</p>
+      <p class="hostname" id="current-hostname">…</p>
+      <p class="site-note" id="site-note" hidden></p>
+
+      <div class="font-picker" id="site-font-picker">
+        <label class="sr-only" for="site-font-select">Font for this site</label>
+        <select id="site-font-select"></select>
+        <label class="sr-only" for="site-font-custom">Custom font family</label>
+        <input type="text" id="site-font-custom" placeholder="Custom font family…" autocomplete="off" hidden>
+      </div>
+
+      <div class="site-actions" id="site-actions">
+        <button type="button" id="set-site-font" class="btn btn-primary">Set font for this site</button>
+        <button type="button" id="add-site-rule" class="btn btn-secondary">Add to profile rules</button>
+        <button type="button" id="disable-site-font" class="btn btn-secondary">Disable font here</button>
+        <button type="button" id="remove-site-exception" class="btn btn-secondary">Remove site exception</button>
+      </div>
+      <p class="feedback" id="site-feedback" role="status" hidden></p>
+    </section>
+
+    <section class="profiles-section" aria-labelledby="profiles-label">
+      <p class="section-label" id="profiles-label">Switch profile</p>
+      <div id="profile-list" class="profile-list"></div>
+    </section>
+
+    <footer>
+      <a href="#" id="manage-profiles">Manage profiles →</a>
+    </footer>
+  </div>
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

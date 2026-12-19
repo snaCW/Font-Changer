@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CSP Test - Strict style-src 'self'</title>
+  <meta http-equiv="Content-Security-Policy" content="style-src 'self';">
+  <style>
+    body { font-family: Georgia, serif; padding: 20px; background: #fafafa; }
+    .label { background: #7c3aed; color: white; padding: 4px 8px; border-radius: 4px; font-size: 12px; display: inline-block; margin-bottom: 12px; }
+    .host { border: 2px solid #7c3aed; border-radius: 8px; padding: 16px; margin: 16px 0; background: white; }
+    .host h3 { margin-top: 0; color: #7c3aed; }
+  </style>
+</head>
+<body>
+  <span class="label">CSP: style-src 'self' (inline &lt;style&gt; BLOCKED, but adoptedStyleSheets should work)</span>
+  <h1>Light DOM Heading</h1>
+  <p>This paragraph is in the light DOM. Extension should use insertCSS (light DOM) and adoptedStyleSheets (Shadow DOM) to bypass CSP.</p>
+
+  <div class="host" id="shadow-host-1">
+    <h3>Shadow Host 1 (existing at load)</h3>
+    <p>This host has a shadow root attached at page load.</p>
+  </div>
+
+  <button id="create-dynamic-shadow">Create Dynamic Shadow Root</button>
+  <div class="host" id="shadow-host-2">
+    <h3>Shadow Host 2 (dynamic attach)</h3>
+    <p>Click button to attach shadow root to this existing host.</p>
+  </div>
+
+  <div id="dynamic-container"></div>
+
+  <script>
+    // Shadow root attached at page load
+    const host1 = document.getElementById('shadow-host-1');
+    const shadow1 = host1.attachShadow({ mode: 'open' });
+    shadow1.innerHTML = `
+      <style>
+        :host { display: block; font-family: 'Comic Sans MS', cursive; border: 1px dashed #888; padding: 12px; }
+        p { color: #7c3aed; }
+      </style>
+      <p>Shadow root created at page load (before extension).</p>
+      <button>Button in Shadow 1</button>
+      <input type="text" placeholder="Input in Shadow 1">
+    `;
+
+    // Dynamic shadow root attachment
+    document.getElementById('create-dynamic-shadow').addEventListener('click', () => {
+      const host2 = document.getElementById('shadow-host-2');
+      if (host2.shadowRoot) {
+        alert('Shadow root already attached!');
+        return;
+      }
+      const shadow2 = host2.attachShadow({ mode: 'open' });
+      shadow2.innerHTML = `
+        <style>
+          :host { display: block; font-family: 'Impact', fantasy; border: 1px dashed #888; padding: 12px; }
+          p { color: #4c1d95; }
+        </style>
+        <p>Shadow root attached dynamically at ${new Date().toLocaleTimeString()}.</p>
+        <button>Button in Dynamic Shadow</button>
+        <input type="text" placeholder="Input in Dynamic Shadow">
+      `;
+    });
+  </script>
+</body>
+</html>

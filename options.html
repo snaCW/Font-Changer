@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Font Changer — Profile Manager</title>
+  <link rel="stylesheet" href="options.css">
+</head>
+<body>
+  <div class="app">
+    <header class="app-header">
+      <div class="app-title">
+        <h1>Font Changer</h1>
+        <p class="subtitle" id="active-profile-summary">Loading…</p>
+      </div>
+      <nav class="tabs" role="tablist" aria-label="Settings sections">
+        <button type="button" role="tab" id="tab-btn-profiles" aria-controls="tab-profiles" aria-selected="true" data-tab="profiles">Profiles</button>
+        <button type="button" role="tab" id="tab-btn-fonts" aria-controls="tab-fonts" aria-selected="false" data-tab="fonts">Fonts</button>
+        <button type="button" role="tab" id="tab-btn-backup" aria-controls="tab-backup" aria-selected="false" data-tab="backup">Backup</button>
+        <button type="button" role="tab" id="tab-btn-settings" aria-controls="tab-settings" aria-selected="false" data-tab="settings">Settings</button>
+      </nav>
+    </header>
+
+    <main>
+      <!-- ============================ PROFILES ============================ -->
+      <section class="tab-panel" id="tab-profiles" role="tabpanel" aria-labelledby="tab-btn-profiles">
+        <div class="toolbar">
+          <div class="toolbar-search">
+            <label class="sr-only" for="profile-search">Search profiles</label>
+            <input type="search" id="profile-search" placeholder="Search by name or description…" autocomplete="off">
+          </div>
+          <div class="toolbar-field">
+            <label class="sr-only" for="profile-filter">Filter profiles</label>
+            <select id="profile-filter">
+              <option value="all">All profiles</option>
+              <option value="favorites">Favorites</option>
+              <option value="custom">Custom only</option>
+              <option value="builtin">Built-in only</option>
+            </select>
+          </div>
+          <div class="toolbar-field">
+            <label class="sr-only" for="profile-sort">Sort profiles</label>
+            <select id="profile-sort">
+              <option value="name">Sort: Name</option>
+              <option value="created">Sort: Created</option>
+              <option value="modified">Sort: Last modified</option>
+              <option value="favorite">Sort: Favorites first</option>
+            </select>
+          </div>
+          <div class="toolbar-actions">
+            <button type="button" id="add-profile" class="btn btn-primary">+ New profile</button>
+            <button type="button" id="add-from-template" class="btn btn-secondary">From template…</button>
+          </div>
+        </div>
+
+        <div id="profiles-list" class="profiles-list" aria-live="polite"></div>
+
+        <div id="profiles-empty" class="empty-state" hidden>
+          <div class="empty-icon" aria-hidden="true">🗂</div>
+          <p id="profiles-empty-text">No profiles match your search.</p>
+          <button type="button" id="empty-create" class="btn btn-primary">Create a profile</button>
+        </div>
+      </section>
+
+      <!-- ========================= PROFILE EDITOR ======================== -->
+      <section class="editor" id="profile-editor" hidden aria-labelledby="editor-title">
+        <div class="editor-header">
+          <h2 id="editor-title">Edit profile</h2>
+          <button type="button" id="close-editor" class="btn btn-secondary">Close</button>
+        </div>
+
+        <form id="profile-form" novalidate>
+          <div class="editor-grid">
+            <div class="form-group">
+              <label for="profile-name">Profile name</label>
+              <input type="text" id="profile-name" maxlength="50" autocomplete="off" required>
+              <p class="field-error" id="profile-name-error" role="alert" hidden></p>
+              <p class="hint">Names are unique, regardless of capitalisation.</p>
+            </div>
+
+            <div class="form-group">
+              <label for="profile-icon">Icon</label>
+              <div class="icon-row">
+                <input type="text" id="profile-icon" maxlength="4" autocomplete="off" aria-label="Profile icon">
+                <div class="icon-picker" id="icon-picker" role="group" aria-label="Pick an icon"></div>
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label for="profile-color">Colour</label>
+              <div class="color-row">
+                <input type="color" id="profile-color" value="#3b82f6">
+                <div class="color-swatches" id="color-swatches" role="group" aria-label="Pick a colour"></div>
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label for="profile-description">Description</label>
+              <input type="text" id="profile-description" maxlength="200" autocomplete="off"
+                     placeholder="What is this profile for?">
+              <p class="field-error" id="profile-description-error" role="alert" hidden></p>
+            </div>
+          </div>
+
+          <fieldset class="form-group">
+            <legend>Default font</legend>
+            <div class="font-picker">
+              <label class="sr-only" for="profile-default-font">Default font family</label>
+              <input type="text" id="profile-default-font" list="font-options" autocomplete="off"
+                     placeholder="e.g. vazirmatn, Georgia, system-ui">
+              <datalist id="font-options"></datalist>
+              <button type="button" id="clear-default-font" class="btn btn-sm btn-secondary">No font</button>
+            </div>
+            <p class="hint" id="default-font-hint"></p>
+            <p class="field-error" id="profile-font-error" role="alert" hidden></p>
+            <div class="font-preview" id="default-font-preview" aria-label="Font preview"></div>
+          </fieldset>
+
+          <fieldset class="form-group">
+            <legend>Website rules</legend>
+            <p class="hint">
+              A rule overrides the default font for one site. An exact hostname always wins over a
+              wildcard, and a wildcard always wins over a parent-domain rule.
+            </p>
+            <div id="rules-container" class="rules-container"></div>
+            <div class="rules-toolbar">
+              <button type="button" id="add-rule" class="btn btn-sm btn-secondary">+ Add rule</button>
+              <span id="rules-summary" class="rules-summary"></span>
+            </div>
+            <p class="field-error" id="rules-error" role="alert" hidden></p>
+            <div id="rules-conflicts" class="conflict-box" hidden></div>
+          </fieldset>
+
+          <fieldset class="form-group rule-tester">
+            <legend>Rule tester</legend>
+            <p class="hint">Type a hostname to see which rule applies and why.</p>
+            <div class="tester-row">
+              <label class="sr-only" for="tester-hostname">Hostname to test</label>
+              <input type="text" id="tester-hostname" placeholder="sub.example.com" autocomplete="off">
+              <button type="button" id="run-tester" class="btn btn-secondary">Test</button>
+            </div>
+            <div id="tester-result" class="tester-result" aria-live="polite"></div>
+          </fieldset>
+
+          <div class="form-actions">
+            <div class="actions-left">
+              <button type="button" id="delete-profile" class="btn btn-danger" hidden>Delete profile</button>
+              <button type="button" id="reset-profile" class="btn btn-warning" hidden>Reset profile</button>
+            </div>
+            <div class="actions-right">
+              <button type="button" id="cancel-edit" class="btn btn-secondary">Cancel</button>
+              <button type="submit" id="save-profile" class="btn btn-primary">Save profile</button>
+            </div>
+          </div>
+        </form>
+      </section>
+
+      <!-- ============================== FONTS ============================= -->
+      <section class="tab-panel" id="tab-fonts" role="tabpanel" aria-labelledby="tab-btn-fonts" hidden>
+        <div class="panel-header">
+          <h2>Font library</h2>
+        </div>
+
+        <div class="font-source-note">
+          <p>
+            <strong>Web fonts</strong> are downloaded by the extension and work everywhere.
+            <strong>System fonts</strong> only work if they are installed on <em>your</em> computer —
+            the extension cannot check that.
+          </p>
+        </div>
+
+        <h3>Custom fonts</h3>
+        <p class="hint">Font family names from your own system. Reusable in any profile or rule.</p>
+        <form id="font-add-form" class="inline-form" novalidate>
+          <label class="sr-only" for="new-font-name">New font family name</label>
+          <input type="text" id="new-font-name" maxlength="200" placeholder="e.g. Iosevka" autocomplete="off">
+          <button type="submit" class="btn btn-secondary">Add font</button>
+        </form>
+        <p class="field-error" id="font-add-error" role="alert" hidden></p>
+        <ul id="font-library-list" class="font-library-list"></ul>
+        <div id="font-library-empty" class="empty-state small" hidden>
+          <p>No custom fonts yet. Add a font family name that is installed on your system.</p>
+        </div>
+
+        <h3>Built-in fonts</h3>
+        <ul id="builtin-font-list" class="font-library-list"></ul>
+      </section>
+
+      <!-- ============================== BACKUP ============================ -->
+      <section class="tab-panel" id="tab-backup" role="tabpanel" aria-labelledby="tab-btn-backup" hidden>
+        <div class="panel-header">
+          <h2>Import & export</h2>
+        </div>
+
+        <h3>Export</h3>
+        <div class="button-row">
+          <button type="button" id="export-selected" class="btn btn-secondary">Export selected profiles</button>
+          <button type="button" id="export-all" class="btn btn-secondary">Export all custom profiles</button>
+          <button type="button" id="export-backup" class="btn btn-secondary">Export full backup</button>
+        </div>
+        <p class="hint" id="export-hint">Select profiles in the Profiles tab to export a subset.</p>
+
+        <h3>Import</h3>
+        <div class="button-row">
+          <label class="btn btn-secondary file-label" for="import-file">
+            Choose a backup file…
+            <input type="file" id="import-file" accept=".json,application/json">
+          </label>
+        </div>
+        <p class="field-error" id="import-error" role="alert" hidden></p>
+        <p class="hint">
+          Nothing is written until you confirm the preview. Built-in profiles are never overwritten.
+        </p>
+      </section>
+
+      <!-- ============================= SETTINGS =========================== -->
+      <section class="tab-panel" id="tab-settings" role="tabpanel" aria-labelledby="tab-btn-settings" hidden>
+        <div class="panel-header">
+          <h2>General settings</h2>
+        </div>
+        <div class="settings-grid">
+          <label class="setting-item">
+            <input type="checkbox" id="auto-load-fonts">
+            <span>Auto-load web fonts from the CDN</span>
+          </label>
+          <label class="setting-item">
+            <input type="checkbox" id="apply-to-iframes">
+            <span>Apply to iframes</span>
+          </label>
+        </div>
+        <p class="hint" id="storage-usage"></p>
+      </section>
+    </main>
+
+    <footer>
+      <p>Font Changer — right-click the extension icon → Options to reopen</p>
+    </footer>
+  </div>
+
+  <!-- ============================ TEMPLATE DIALOG ======================== -->
+  <dialog id="template-dialog" class="dialog">
+    <form method="dialog" class="dialog-inner">
+      <h2>Create from a template</h2>
+      <p class="hint">The template only pre-fills the new profile — you can edit everything afterwards.</p>
+      <div id="template-list" class="template-list"></div>
+      <div class="dialog-actions">
+        <button type="button" class="btn btn-secondary" data-close-dialog="template-dialog">Cancel</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- ============================ CONFIRM DIALOG ========================= -->
+  <dialog id="confirm-dialog" class="dialog">
+    <form method="dialog" class="dialog-inner">
+      <h2 id="confirm-title">Are you sure?</h2>
+      <div id="confirm-body" class="dialog-body"></div>
+      <div class="dialog-actions">
+        <button type="button" class="btn btn-secondary" data-close-dialog="confirm-dialog">Cancel</button>
+        <button type="button" id="confirm-accept" class="btn btn-danger">Confirm</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- =========================== IMPORT PREVIEW ========================= -->
+  <dialog id="import-dialog" class="dialog wide">
+    <form method="dialog" class="dialog-inner">
+      <h2>Import preview</h2>
+      <p class="hint" id="import-summary"></p>
+      <div id="import-conflicts" class="import-conflicts"></div>
+      <div class="dialog-actions">
+        <button type="button" class="btn btn-secondary" data-close-dialog="import-dialog">Cancel</button>
+        <button type="button" id="import-apply" class="btn btn-primary">Import</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- ============================ PROFILE PICKER ======================== -->
+  <dialog id="profile-picker-dialog" class="dialog">
+    <form method="dialog" class="dialog-inner">
+      <h2 id="picker-title">Choose a profile</h2>
+      <p class="hint" id="picker-hint"></p>
+      <ul id="profile-picker-list" class="picker-list"></ul>
+      <div class="dialog-actions">
+        <button type="button" class="btn btn-secondary" data-close-dialog="profile-picker-dialog">Cancel</button>
+      </div>
+    </form>
+  </dialog>
+
+  <template id="rule-row-template">
+    <li class="rule-row" data-rule-id="">
+      <div class="rule-row-main">
+        <label class="sr-only rule-hostname-label">Hostname</label>
+        <input type="text" class="rule-hostname" placeholder="example.com or *.example.com"
+               autocomplete="off" spellcheck="false">
+        <label class="sr-only rule-action-label">Action</label>
+        <select class="rule-action">
+          <option value="font">Use font</option>
+          <option value="disable">Disable font</option>
+        </select>
+        <label class="sr-only rule-font-label">Font family</label>
+        <input type="text" class="rule-font" list="font-options" placeholder="Font family"
+               autocomplete="off">
+      </div>
+      <div class="rule-row-meta">
+        <label class="sr-only rule-description-label">Description</label>
+        <input type="text" class="rule-description" placeholder="Description (optional)"
+               maxlength="120" autocomplete="off">
+        <label class="rule-enabled">
+          <input type="checkbox" class="rule-enabled-box">
+          <span>Enabled</span>
+        </label>
+      </div>
+      <div class="rule-row-actions">
+        <button type="button" class="btn btn-sm btn-secondary rule-up" title="Move up" aria-label="Move rule up">↑</button>
+        <button type="button" class="btn btn-sm btn-secondary rule-down" title="Move down" aria-label="Move rule down">↓</button>
+        <button type="button" class="btn btn-sm btn-secondary rule-duplicate" title="Duplicate" aria-label="Duplicate rule">⧉</button>
+        <button type="button" class="btn btn-sm btn-danger rule-delete" title="Delete" aria-label="Delete rule">🗑</button>
+      </div>
+      <p class="rule-error field-error" hidden></p>
+    </li>
+  </template>
+
+  <script type="module" src="options.js"></script>
+</body>
+</html>

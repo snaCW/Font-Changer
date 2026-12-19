@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Shadow DOM Test - Early attachShadow Before Content Script Ready</title>
+  <style>
+    body { font-family: Georgia, serif; padding: 20px; background: #fafafa; }
+    .label { background: #c026d3; color: white; padding: 4px 8px; border-radius: 4px; font-size: 12px; display: inline-block; margin-bottom: 12px; }
+    .host { border: 2px solid #c026d3; border-radius: 8px; padding: 16px; margin: 16px 0; background: white; }
+    .host h3 { margin-top: 0; color: #c026d3; }
+    button { font-size: 14px; padding: 8px 16px; background: #c026d3; color: white; border: none; border-radius: 4px; cursor: pointer; margin-right: 8px; margin-bottom: 8px; }
+    button:hover { background: #a21caf; }
+    #log { background: #1e293b; color: #e2e8f0; padding: 12px; border-radius: 4px; font-family: monospace; font-size: 12px; max-height: 300px; overflow: auto; }
+  </style>
+</head>
+<body>
+  <span class="label">TEST: attachShadow called BEFORE content script initializes (handshake test)</span>
+  <h1>Light DOM Heading</h1>
+  <p>This page attaches shadow roots VERY EARLY in document loading, potentially before the content script's isolated world is ready.</p>
+  <p>The MAIN-world hook's handshake mechanism should queue these notifications and deliver them once the isolated listener is ready.</p>
+
+  <div class="host" id="early-host-1">
+    <h3>Early Host 1 (shadow attached at script execution)</h3>
+  </div>
+
+  <div class="host" id="early-host-2">
+    <h3>Early Host 2 (shadow attached at script execution)</h3>
+  </div>
+
+  <button id="attach-late">Attach Late Shadow Root</button>
+
+  <h3>Event Log</h3>
+  <div id="log"></div>
+
+  <script>
+    const log = document.getElementById('log');
+    function addLog(msg) {
+      const time = new Date().toLocaleTimeString();
+      log.textContent += `[${time}] ${msg}\n`;
+      log.scrollTop = log.scrollHeight;
+    }
+
+    // Attach shadow roots IMMEDIATELY at script execution (before DOMContentLoaded)
+    // This simulates the case where page code runs before content script is ready
+    const host1 = document.getElementById('early-host-1');
+    const shadow1 = host1.attachShadow({ mode: 'open' });
+    shadow1.innerHTML = `
+      <style>
+        :host { display: block; font-family: 'Comic Sans MS', cursive; border: 1px dashed #888; padding: 12px; }
+        p { color: #c026d3; }
+      </style>
+      <p>Shadow root attached VERY EARLY (before content script ready).</p>
+      <button>Button in Early Shadow 1</button>
+    `;
+    addLog('Early Host 1: attachShadow() called at script execution');
+
+    const host2 = document.getElementById('early-host-2');
+    const shadow2 = host2.attachShadow({ mode: 'open' });
+    shadow2.innerHTML = `
+      <style>
+        :host { display: block; font-family: 'Impact', fantasy; border: 1px dashed #888; padding: 12px; }
+        p { color: #a21caf; }
+      </style>
+      <p>Shadow root attached VERY EARLY (before content script ready).</p>
+      <button>Button in Early Shadow 2</button>
+    `;
+    addLog('Early Host 2: attachShadow() called at script execution');
+
+    // Late attachment (after content script should be ready)
+    document.getElementById('attach-late').addEventListener('click', () => {
+      const host = document.createElement('div');
+      host.className = 'host';
+      host.innerHTML = '<h3>Late Host (button click)</h3>';
+      document.body.insertBefore(host, document.getElementById('log'));
+
+      const shadow = host.attachShadow({ mode: 'open' });
+      shadow.innerHTML = `
+        <style>
+          :host { display: block; font-family: 'Courier New', monospace; border: 1px dashed #888; padding: 12px; }
+          p { color: #0891b2; }
+        </style>
+        <p>Shadow root attached LATE (after content script ready) at ${new Date().toLocaleTimeString()}.</p>
+      `;
+      addLog('Late Host: attachShadow() called on button click');
+    });
+
+    addLog('Page script executed - early shadow roots attached');
+  </script>
+</body>
+</html>
