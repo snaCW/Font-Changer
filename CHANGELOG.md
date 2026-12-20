@@ -36,7 +36,7 @@ All notable changes to Font Changer are documented here.
 ### Testing
 
 - 166 Node.js regression tests across 25 suites.
-- 88 Python unit tests (40 diagnostic, 12 extension-path, 22 Shadow DOM helper, 14 package-extension).
+- 91 Python unit tests (40 diagnostic, 12 extension-path, 22 Shadow DOM helper, 17 package-extension).
 - 6 browser harness self-tests.
 - 46 real-browser end-to-end checks against the development extension.
 - 46 real-browser end-to-end checks against the packaged extension.
