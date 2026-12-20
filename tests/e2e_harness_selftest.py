@@ -206,12 +206,7 @@ def main() -> int:
                 profile_dir,
                 channel="chromium",
                 headless=True,
-                args=[
-                    f"--disable-extensions-except={runner.EXTENSION_PATH}",
-                    f"--load-extension={runner.EXTENSION_PATH}",
-                    "--no-sandbox",
-                    "--disable-dev-shm-usage",
-                ],
+                args=runner.build_launch_args(str(runner.PROJECT_ROOT)),
                 env={**os.environ, "XDG_CONFIG_HOME": xdg_dir},
             )
             try:

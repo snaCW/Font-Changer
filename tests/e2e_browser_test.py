@@ -74,7 +74,6 @@ from e2e_diagnostics import (  # noqa: E402
 )
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-EXTENSION_PATH = str(PROJECT_ROOT)
 FIXTURE_SERVER = PROJECT_ROOT / "tests" / "fixtures" / "server.js"
 
 MAIN_ORIGIN = "http://localhost:8080"
@@ -146,32 +145,6 @@ def safe_navigation_frames(sw, tab_id: int) -> list[dict]:
     """Retrieve frame information without exposing full URLs in reports."""
     return safe_navigation_frame_data(
         get_navigation_frames(sw, tab_id)
-    )
-
-# The launch flags are shared by the first browser and by the restart that
-# the persistence test performs, so both runs load the extension the same way.
-BROWSER_LAUNCH_ARGS = [
-    f"--disable-extensions-except={EXTENSION_PATH}",
-    f"--load-extension={EXTENSION_PATH}",
-    "--disable-dev-shm-usage",
-    # Give the rule tests real, distinct hostnames without touching the
-    # machine's /etc/hosts.
-    "--host-resolver-rules=MAP example.test 127.0.0.1, MAP *.example.test 127.0.0.1",
-]
-
-
-def launch_browser(playwright, profile_dir: str, xdg_dir: str, headed: bool = False):
-    """Start Chromium with the unpacked extension and a throw-away profile.
-
-    The profile directory is what makes the run repeatable *and* what lets the
-    persistence test start a second browser with the very same stored state.
-    """
-    return playwright.chromium.launch_persistent_context(
-        profile_dir,
-        channel="chromium",
-        headless=not headed,
-        args=list(BROWSER_LAUNCH_ARGS),
-        env={**os.environ, "XDG_CONFIG_HOME": xdg_dir},
     )
 
 
@@ -4537,12 +4510,71 @@ def test_storage_change_updates_both_surfaces(ctx, sw, diag, results) -> None:
 # ---------------------------------------------------------------------------
 
 
-def main() -> int:
+def parse_args():
     parser = argparse.ArgumentParser()
     parser.add_argument("--headed", action="store_true", help="run with a visible browser")
     parser.add_argument("--keep-profile", action="store_true", help="keep the temp profile")
     parser.add_argument("--json", help="write a JSON report to this path")
-    args = parser.parse_args()
+    parser.add_argument("--extension-path", help="path to the unpacked extension to test (default: project root)")
+    return parser.parse_args()
+
+
+def resolve_extension_path(arg: str | None) -> tuple[str, str]:
+    """Resolve and validate the extension path.
+
+    Returns (absolute_path, description) where description is a generic label
+    for output (never discloses the actual path or username).
+
+    Raises SystemExit with a generic error message if validation fails.
+    """
+    if arg is None:
+        return str(PROJECT_ROOT), "project root"
+
+    # Expand ~ and resolve to absolute path
+    path = Path(arg).expanduser().resolve()
+
+    # Validate before launching anything
+    if not path.exists():
+        sys.exit("ERROR: extension directory does not exist")
+    if not path.is_dir():
+        sys.exit("ERROR: extension path is not a directory")
+    manifest = path / "manifest.json"
+    if not manifest.is_file():
+        sys.exit("ERROR: extension directory does not contain manifest.json")
+
+    return str(path), "custom extension directory"
+
+
+def build_launch_args(extension_path: str) -> list[str]:
+    """Build the Chrome launch arguments for the given extension path."""
+    return [
+        f"--disable-extensions-except={extension_path}",
+        f"--load-extension={extension_path}",
+        "--disable-dev-shm-usage",
+        # Give the rule tests real, distinct hostnames without touching the
+        # machine's /etc/hosts.
+        "--host-resolver-rules=MAP example.test 127.0.0.1, MAP *.example.test 127.0.0.1",
+    ]
+
+
+def launch_browser(playwright, profile_dir: str, xdg_dir: str, headed: bool, extension_path: str):
+    """Start Chromium with the unpacked extension and a throw-away profile.
+
+    The profile directory is what makes the run repeatable *and* what lets the
+    persistence test start a second browser with the very same stored state.
+    """
+    return playwright.chromium.launch_persistent_context(
+        profile_dir,
+        channel="chromium",
+        headless=not headed,
+        args=build_launch_args(extension_path),
+        env={**os.environ, "XDG_CONFIG_HOME": xdg_dir},
+    )
+
+
+def main() -> int:
+    args = parse_args()
+    extension_path, extension_desc = resolve_extension_path(args.extension_path)
 
     results = Results()
     diag = Diagnostics()
@@ -4556,6 +4588,7 @@ def main() -> int:
     print("=" * 72)
     print(f"Playwright version : {PLAYWRIGHT_VERSION}")
     print("Project root       : <resolved from script location>")
+    print(f"Extension path     : {extension_desc}")
 
     browser_version = "unknown"
     try:
@@ -4569,7 +4602,7 @@ def main() -> int:
 
         with sync_playwright() as p:
             print("\n[2/5] launching Chromium with the unpacked extension ...")
-            context = launch_browser(p, profile_dir, xdg_dir, headed=args.headed)
+            context = launch_browser(p, profile_dir, xdg_dir, headed=args.headed, extension_path=extension_path)
             try:
                 browser_version = context.browser.version if context.browser else "unknown"
                 print(f"  browser version: {browser_version}")
@@ -4698,7 +4731,7 @@ def main() -> int:
                         context.close()
                     except Exception:
                         pass
-                    context = launch_browser(p, profile_dir, xdg_dir, headed=args.headed)
+                    context = launch_browser(p, profile_dir, xdg_dir, headed=args.headed, extension_path=extension_path)
                     diag.attach(context)
                     sw = get_service_worker(context)
                     if sw is not None:
