@@ -4404,6 +4404,15 @@ def test_profiles_persist_after_browser_restart(ctx, sw, diag, results, restart_
             return
         ensure_sw_error_forwarder(new_ctx, new_sw)
 
+        # The service worker appears before its module-level initialization
+        # IIFE (background.js:2076) has finished loading profiles from
+        # chrome.storage.sync. Wait until the profile created before the
+        # restart is visible in live state so we do not read a
+        # still-initializing (built-ins-only) profile map.
+        init_ready = wait_until(
+            lambda: profile_id in live_profiles(new_sw), timeout=15.0
+        )
+
         live = live_profiles(new_sw)
         stored_map = stored_profiles(new_sw)
 
@@ -4423,6 +4432,7 @@ def test_profiles_persist_after_browser_restart(ctx, sw, diag, results, restart_
                 f"profile id after the restart: {card_after['id'] if card_after else None!r}",
                 f"live profiles: {sorted(live)}",
                 f"stored profiles: {sorted(stored_map)}",
+                f"initialization ready: {init_ready}",
             ],
         )
     except PlaywrightError as exc:
