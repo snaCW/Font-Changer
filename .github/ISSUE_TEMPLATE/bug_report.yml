@@ -1,0 +1,120 @@
+name: Bug report
+description: Report a reproducible problem with Font Changer.
+title: "[Bug]: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping improve Font Changer!
+
+        Please provide enough information to reproduce the problem.
+
+        **Security vulnerability?** Do not report it publicly here.
+        Follow the private reporting instructions in `SECURITY.md`.
+
+        Do not include passwords, access tokens, private browsing data,
+        browser profiles, or unredacted diagnostic reports.
+
+  - type: checkboxes
+    id: existing-issues
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched existing issues and could not find this report.
+          required: true
+
+  - type: dropdown
+    id: browser
+    attributes:
+      label: Browser
+      description: Which browser are you using?
+      options:
+        - Google Chrome
+        - Microsoft Edge
+        - Brave
+        - Other Chromium-based browser
+        - Other
+    validations:
+      required: true
+
+  - type: input
+    id: browser-version
+    attributes:
+      label: Browser version
+      description: Include the browser version.
+      placeholder: "Example: Chrome 156.0"
+    validations:
+      required: true
+
+  - type: input
+    id: extension-version
+    attributes:
+      label: Font Changer version
+      description: Which extension version are you using?
+      placeholder: "Example: 2.0"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: operating-system
+    attributes:
+      label: Operating system
+      options:
+        - Windows
+        - macOS
+        - Linux
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happened?
+      description: Describe the problem you encountered.
+      placeholder: Describe the unexpected behavior.
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      description: Provide clear steps that reproduce the problem.
+      placeholder: |
+        1. Open Font Changer.
+        2. Activate a profile.
+        3. Open a website.
+        4. Observe the problem.
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      description: What did you expect to happen?
+      placeholder: Describe the expected result.
+    validations:
+      required: true
+
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Relevant errors or diagnostics
+      description: |
+        Include relevant error messages if available.
+        Remove personal information and sensitive values first.
+      placeholder: Paste sanitized error messages here.
+      render: text
+    validations:
+      required: false
+
+  - type: textarea
+    id: additional-context
+    attributes:
+      label: Additional context
+      description: Anything else that might help investigate the issue?
+    validations:
+      required: false
+

@@ -1,0 +1,153 @@
+
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Verify tagged release
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install Playwright
+        run: python -m pip install "playwright==1.64.0"
+
+      - name: Verify release tag matches manifest.json
+        shell: bash
+        run: |
+          TAG_VERSION="${GITHUB_REF_NAME#v}"
+          MANIFEST_VERSION="$(python -c \
+            "import json; print(json.load(open('manifest.json'))['version'])")"
+
+          if [[ "$TAG_VERSION" != "$MANIFEST_VERSION" ]]; then
+            echo "::error::Release tag does not match manifest.json"
+            echo "Tag version: $TAG_VERSION"
+            echo "Manifest version: $MANIFEST_VERSION"
+            exit 1
+          fi
+
+      - name: Run Node regression tests
+        run: node --test test-registry.mjs
+
+      - name: Run Python unit tests
+        run: python -m unittest discover -s tests -v
+
+      - name: Install Chromium and system dependencies
+        run: python -m playwright install --with-deps chromium
+
+      - name: Run browser harness self-tests
+        run: python tests/e2e_harness_selftest.py
+
+      - name: Run real-browser E2E tests (development extension)
+        run: python tests/e2e_browser_test.py
+
+      - name: Build extension package
+        run: python scripts/package_extension.py
+
+      - name: Determine packaged ZIP filename from manifest
+        id: package
+        shell: bash
+        run: |
+          VERSION="$(python -c "import json; print(json.load(open('manifest.json'))['version'])")"
+          echo "zip=Font-Changer-v${VERSION}.zip" >> "$GITHUB_OUTPUT"
+
+      - name: Verify packaged ZIP exists
+        run: |
+          test -f "dist/${{ steps.package.outputs.zip }}" \
+            || { echo "::error::Packaged ZIP dist/${{ steps.package.outputs.zip }} not found"; exit 1; }
+
+      - name: Extract packaged extension for smoke testing
+        run: |
+          rm -rf dist/package-smoke-test
+          mkdir -p dist/package-smoke-test
+          python -m zipfile -e "dist/${{ steps.package.outputs.zip }}" dist/package-smoke-test/
+
+      - name: Run real-browser E2E tests (packaged extension)
+        run: python tests/e2e_browser_test.py --extension-path dist/package-smoke-test
+
+      - name: Generate checksum
+        run: |
+          cd dist
+          sha256sum "${{ steps.package.outputs.zip }}" > SHA256SUMS
+
+      - name: Upload release artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: font-changer-release-${{ steps.package.outputs.zip }}
+          path: |
+            dist/${{ steps.package.outputs.zip }}
+            dist/SHA256SUMS
+          retention-days: 7
+
+  publish:
+    name: Publish GitHub Release
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+
+    steps:
+      - name: Determine release artifact name
+        id: release
+        shell: bash
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "artifact=font-changer-release-Font-Changer-v${VERSION}.zip" >> "$GITHUB_OUTPUT"
+
+      - name: Download release artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ steps.release.outputs.artifact }}
+          path: dist/release
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION="${{ steps.release.outputs.version }}"
+          ZIP_PATH="dist/release/Font-Changer-v${VERSION}.zip"
+          CHECKSUM_PATH="dist/release/SHA256SUMS"
+
+          test -f "$ZIP_PATH" \
+            || { echo "::error::Verified ZIP not found in downloaded artifact"; exit 1; }
+          test -f "$CHECKSUM_PATH" \
+            || { echo "::error::Verified checksum not found in downloaded artifact"; exit 1; }
+
+          # Verify the checksum matches the downloaded ZIP before publishing.
+          cd dist/release
+          sha256sum --check SHA256SUMS \
+            || { echo "::error::Checksum verification failed for downloaded artifact"; exit 1; }
+
+          gh release create "${GITHUB_REF_NAME}" \
+            "$ZIP_PATH" \
+            "$CHECKSUM_PATH" \
+            --verify-tag \
+            --generate-notes \
+            --title "Font Changer ${GITHUB_REF_NAME}"

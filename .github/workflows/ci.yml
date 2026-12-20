@@ -1,0 +1,75 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Node, Python and Chromium tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install Playwright
+        run: python -m pip install "playwright==1.64.0"
+
+      - name: Run Node regression tests
+        run: node --test test-registry.mjs
+
+      - name: Run Python tests
+        run: python -m unittest discover -s tests -v
+
+      - name: Install Chromium and system dependencies
+        run: python -m playwright install --with-deps chromium
+
+      - name: Run browser harness self-tests
+        run: python tests/e2e_harness_selftest.py
+
+      - name: Run real-browser E2E tests
+        run: python tests/e2e_browser_test.py
+
+      - name: Build extension package
+        run: python scripts/package_extension.py
+
+      - name: Determine packaged ZIP filename from manifest
+        id: package
+        shell: bash
+        run: |
+          VERSION="$(python -c "import json; print(json.load(open('manifest.json'))['version'])")"
+          echo "zip=Font-Changer-v${VERSION}.zip" >> "$GITHUB_OUTPUT"
+
+      - name: Verify packaged ZIP exists
+        run: |
+          test -f "dist/${{ steps.package.outputs.zip }}" \
+            || { echo "::error::Packaged ZIP dist/${{ steps.package.outputs.zip }} not found"; exit 1; }
+
+      - name: Extract packaged extension for smoke testing
+        run: |
+          rm -rf dist/package-smoke-test
+          mkdir -p dist/package-smoke-test
+          python -m zipfile -e "dist/${{ steps.package.outputs.zip }}" dist/package-smoke-test/
+
+      - name: Run real-browser E2E tests against packaged extension
+        run: python tests/e2e_browser_test.py --extension-path dist/package-smoke-test
