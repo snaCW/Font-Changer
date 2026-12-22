@@ -4592,7 +4592,6 @@ def launch_browser(playwright, profile_dir: str, xdg_dir: str, headed: bool, ext
         headless=not headed,
         args=build_launch_args(extension_path),
         env={**os.environ, "XDG_CONFIG_HOME": xdg_dir},
-        chromium_sandbox=True,
     )
 
 
