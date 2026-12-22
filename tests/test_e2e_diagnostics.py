@@ -19,15 +19,18 @@ The tests cover:
 
 from __future__ import annotations
 
+import os
 import re
 import sys
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from e2e_diagnostics import (  # noqa: E402
     BLOCKED,
+    DEBUG_ENV_VAR,
     FAIL,
     ORIGIN_EXTENSION,
     ORIGIN_FIXTURE_PAGE,
@@ -39,11 +42,16 @@ from e2e_diagnostics import (  # noqa: E402
     CriticalErrorClassifier,
     CriticalErrorRule,
     ErrorCollector,
+    SW_FORWARDER_REJECTION_PREFIX,
+    SW_FORWARDER_UNCAUGHT_PREFIX,
     apply_critical_errors,
     finish_test,
     format_critical_errors,
+    format_debug_event,
     format_event,
+    service_worker_error_category,
     unaccounted_critical_errors,
+    verbose_errors_enabled,
 )
 
 # Synthetic test identifiers only. These are not real user or machine values.
@@ -392,12 +400,14 @@ def collector_event(
     text: str,
     scope: str = SCOPE_PAGE,
     source_url: str = "",
+    kind: str = "console",
 ):
     """Build an ErrorEvent through the collector without opening a test window."""
     collector = ErrorCollector()
     return collector.record(
         severity=severity,
         text=text,
+        kind=kind,
         scope=scope,
         source_url=source_url,
     )
@@ -1129,6 +1139,1087 @@ class ClassifierStructureTests(unittest.TestCase):
         self.assertIn("CRITICAL EXTENSION ERROR", detail)
         self.assertNotIn(HOST_PERMISSION_TEXT, detail)
         self.assertNotIn(EXT_ID, detail)
+
+
+# ---------------------------------------------------------------------------
+# Verbose diagnostics (opt-in)
+# ---------------------------------------------------------------------------
+
+
+class VerboseDiagnosticsTests(unittest.TestCase):
+    """FONT_CHANGER_E2E_DEBUG_ERRORS opt-in verbose console-error output."""
+
+    def _verbose_on(self):
+        return patch.dict(os.environ, {DEBUG_ENV_VAR: "1"})
+
+    def test_verbose_output_is_empty_without_opt_in(self):
+        collector = make_collector()
+        collector.mark("a test")
+        collector.record(**sw_error("ReferenceError: something broke"))
+
+        self.assertFalse(verbose_errors_enabled())
+        self.assertEqual(
+            format_debug_event(collector.events[-1], collector.classifier), ""
+        )
+
+    def test_invalid_env_values_do_not_enable_verbose(self):
+        for value in ("0", "false", "no", "", "maybe"):
+            with self.subTest(value=value):
+                with patch.dict(os.environ, {DEBUG_ENV_VAR: value}):
+                    self.assertFalse(verbose_errors_enabled())
+
+    def test_verbose_output_exposes_message_type_and_severity(self):
+        collector = make_collector()
+        collector.mark("a test")
+        collector.record(**sw_error("ReferenceError: something broke"))
+
+        with self._verbose_on():
+            output = format_debug_event(
+                collector.events[-1], collector.classifier
+            )
+
+        self.assertIn("ReferenceError: something broke", output)
+        self.assertIn("type: ReferenceError", output)
+        self.assertIn("severity: error", output)
+        self.assertIn("scope: service-worker", output)
+        self.assertIn("origin: extension", output)
+
+    def test_verbose_output_includes_timestamp_and_test(self):
+        collector = make_collector()
+        collector.mark("font test")
+        collector.record(**sw_error("Error: boom"))
+
+        with self._verbose_on():
+            output = format_debug_event(
+                collector.events[-1], collector.classifier
+            )
+
+        self.assertIn("test: font test", output)
+        self.assertRegex(output, r"timestamp: \d{4}-\d{2}-\d{2}T")
+
+    def test_verbose_output_redacts_extension_id_and_url_query_fragment(self):
+        collector = make_collector()
+        collector.mark("a test")
+        collector.record(
+            **{
+                **sw_error("ReferenceError: x"),
+                "source_url": (
+                    f"chrome-extension://{EXT_ID}/background.js"
+                    f"?token={SYNTHETIC_PRIVATE_MARKER}#frag"
+                ),
+            }
+        )
+
+        with self._verbose_on():
+            output = format_debug_event(
+                collector.events[-1], collector.classifier
+            )
+
+        self.assertIn("source: chrome-extension://<extension>/", output)
+        self.assertNotIn(SYNTHETIC_PRIVATE_MARKER, output)
+        self.assertNotIn("token=", output)
+        self.assertNotIn("#frag", output)
+        self.assertNotIn(EXT_ID, output)
+
+    def test_verbose_output_keeps_fixture_path_but_drops_query_and_fragment(self):
+        collector = ErrorCollector()
+        collector.mark("a test")
+        event = collector.record(
+            severity="error",
+            text="Failure",
+            scope=SCOPE_PAGE,
+            source_url=(
+                "http://localhost:8080/private/test.html"
+                f"?token={SYNTHETIC_PRIVATE_MARKER}"
+                f"#{SYNTHETIC_PRIVATE_MARKER}"
+            ),
+        )
+
+        with self._verbose_on():
+            output = format_debug_event(event)
+
+        self.assertIn("source: http://localhost:8080/private/test.html", output)
+        self.assertNotIn("token=", output)
+        self.assertNotIn(SYNTHETIC_PRIVATE_MARKER, output)
+        self.assertNotIn("#", output)
+
+    def test_verbose_output_sanitizes_sensitive_values(self):
+        collector = make_collector()
+        collector.mark("a test")
+        raw_message = f"Failed to load token={SYNTHETIC_PRIVATE_MARKER}"
+        raw_stack = (
+            f"at cleanup (chrome-extension://{EXT_ID}/background.js"
+            f"?token={SYNTHETIC_PRIVATE_MARKER}:42:7)\n"
+            f"at fetch (https://example.invalid/api?secret="
+            f"{SYNTHETIC_PRIVATE_MARKER}:10:5)\n"
+            f"authorization: Bearer {SYNTHETIC_PRIVATE_MARKER}"
+        )
+        collector.record(
+            **{
+                **sw_error(raw_message),
+                "stack": raw_stack,
+            }
+        )
+        event = collector.events[-1]
+
+        with self._verbose_on():
+            output = format_debug_event(event, collector.classifier)
+
+        self.assertNotIn(SYNTHETIC_PRIVATE_MARKER, output)
+        self.assertNotIn(EXT_ID, output)
+        self.assertNotIn("example.invalid", output)
+        self.assertNotIn("Bearer ", output)
+        self.assertIn("token=<redacted>", output)
+        self.assertIn("authorization: <redacted>", output)
+        self.assertIn("chrome-extension://<extension>/", output)
+        self.assertIn("<external-origin>", output)
+
+    def test_verbose_output_missing_fields_are_safe(self):
+        collector = ErrorCollector()
+        collector.mark("a test")
+        event = collector.record(
+            severity="error",
+            text="Something failed",
+            scope=SCOPE_PAGE,
+        )
+
+        with self._verbose_on():
+            output = format_debug_event(event)
+
+        self.assertIn("source: <redacted-source>", output)
+        self.assertIn("script: <unknown>", output)
+        self.assertRegex(output, r"timestamp: \d{4}-\d{2}-\d{2}T")
+        self.assertIn("test: a test", output)
+        self.assertNotIn("stack:", output)
+
+        other = ErrorCollector()
+        no_test = other.record(
+            severity="error", text="No label", scope=SCOPE_PAGE
+        )
+        with self._verbose_on():
+            no_label_output = format_debug_event(no_test)
+        self.assertIn("test: (no test)", no_label_output)
+
+    def test_verbose_output_page_and_service_worker_errors(self):
+        collector = make_collector()
+        collector.mark("a test")
+        collector.record(
+            severity="error",
+            text="TypeError: createIframe is not a function",
+            kind="console",
+            scope=SCOPE_PAGE,
+            source_url="http://localhost:8080/page.html",
+        )
+        collector.record(**sw_error("ReferenceError: x"))
+
+        with self._verbose_on():
+            page_output = format_debug_event(
+                collector.events[0], collector.classifier
+            )
+            sw_output = format_debug_event(
+                collector.events[1], collector.classifier
+            )
+
+        self.assertIn("scope: page", page_output)
+        self.assertIn("origin: fixture-page", page_output)
+        self.assertIn("scope: service-worker", sw_output)
+        self.assertIn("origin: extension", sw_output)
+        self.assertIn(
+            "category: service-worker console error (explicitly logged)", sw_output
+        )
+
+    def test_service_worker_error_categories(self):
+        uncaught = collector_event(
+            severity="exception",
+            text="ReferenceError: x",
+            scope=SCOPE_SERVICE_WORKER,
+            kind="exception",
+        )
+        forwarded = collector_event(
+            severity="error",
+            text=SW_FORWARDER_UNCAUGHT_PREFIX + "ReferenceError: y",
+            scope=SCOPE_SERVICE_WORKER,
+            kind="console",
+        )
+        rejection = collector_event(
+            severity="error",
+            text=SW_FORWARDER_REJECTION_PREFIX + "TypeError: z",
+            scope=SCOPE_SERVICE_WORKER,
+            kind="console",
+        )
+        explicit = collector_event(
+            severity="error",
+            text="[Font Changer] could not resolve font alias",
+            scope=SCOPE_SERVICE_WORKER,
+            kind="console",
+        )
+        page = collector_event(
+            severity="error", text="boom", scope=SCOPE_PAGE
+        )
+
+        self.assertEqual(
+            service_worker_error_category(uncaught),
+            "uncaught service-worker exception (weberror channel)",
+        )
+        self.assertEqual(
+            service_worker_error_category(forwarded),
+            "uncaught service-worker exception (forwarded by E2E instrumentation)",
+        )
+        self.assertEqual(
+            service_worker_error_category(rejection),
+            "unhandled rejection in service worker (forwarded by E2E instrumentation)",
+        )
+        self.assertEqual(
+            service_worker_error_category(explicit),
+            "service-worker console error (explicitly logged)",
+        )
+        self.assertIsNone(service_worker_error_category(page))
+
+    def test_normal_mode_outputs_are_identical_with_verbose_enabled(self):
+        collector = make_collector()
+        collector.mark("a test")
+        collector.record(**sw_error(HOST_PERMISSION_TEXT))
+        event = collector.events[-1]
+
+        with self._verbose_on():
+            normal_dict = event.to_dict()
+            normal_text = format_event(event)
+            critical = collector.critical_since_mark()
+
+        self.assertEqual(
+            normal_dict["text"], "Console error (details redacted)"
+        )
+        self.assertNotIn(HOST_PERMISSION_TEXT, repr(normal_dict))
+        self.assertNotIn(EXT_ID, repr(normal_dict))
+        self.assertNotIn(HOST_PERMISSION_TEXT, normal_text)
+        self.assertNotIn(EXT_ID, normal_text)
+        self.assertEqual(len(critical), 1)
+        self.assertEqual(critical[0].rule, "host_permission_denied")
+        self.assertEqual(critical[0].origin, ORIGIN_EXTENSION)
+
+    def test_verbose_output_redacts_external_urls_in_message(self):
+        collector = make_collector()
+        collector.mark("a test")
+        collector.record(
+            severity="error",
+            text=(
+                f"Failed to fetch https://example.invalid/secret/data"
+                f"?token={SYNTHETIC_PRIVATE_MARKER}"
+            ),
+            scope=SCOPE_SERVICE_WORKER,
+            source_url=f"chrome-extension://{EXT_ID}/background.js",
+        )
+        event = collector.events[-1]
+
+        with self._verbose_on():
+            output = format_debug_event(event, collector.classifier)
+
+        self.assertNotIn("example.invalid", output)
+        self.assertNotIn(SYNTHETIC_PRIVATE_MARKER, output)
+        self.assertNotIn("token=", output)
+        self.assertIn("<external-origin>", output)
+        self.assertNotIn(EXT_ID, output)
+
+    def test_verbose_output_redacts_extension_id_in_message(self):
+        collector = make_collector()
+        collector.mark("a test")
+        collector.record(
+            severity="error",
+            text=(
+                f"Error loading chrome-extension://{EXT_ID}/background.js"
+                ": module not found"
+            ),
+            scope=SCOPE_SERVICE_WORKER,
+            source_url=f"chrome-extension://{EXT_ID}/background.js",
+        )
+        event = collector.events[-1]
+
+        with self._verbose_on():
+            output = format_debug_event(event, collector.classifier)
+
+        self.assertNotIn(EXT_ID, output)
+        self.assertIn("chrome-extension://<extension>", output)
+
+    def test_verbose_output_redacts_linux_local_paths(self):
+        collector = make_collector()
+        collector.mark("a test")
+        raw_stack = (
+            f"at process (/tmp/scratch/script.js:10:5)\n"
+            f"at read (/var/log/app.log:20:3)\n"
+            f"at load (/mnt/data/input.txt:30:1)"
+        )
+        collector.record(
+            severity="error",
+            text="Error reading file",
+            scope=SCOPE_SERVICE_WORKER,
+            source_url=f"chrome-extension://{EXT_ID}/background.js",
+            stack=raw_stack,
+        )
+        event = collector.events[-1]
+
+        with self._verbose_on():
+            output = format_debug_event(event, collector.classifier)
+
+        self.assertNotIn("/tmp/", output)
+        self.assertNotIn("/var/", output)
+        self.assertNotIn("/mnt/", output)
+        self.assertNotIn("scratch", output)
+        self.assertNotIn("app.log", output)
+        self.assertNotIn("input.txt", output)
+        self.assertIn("<local-path>", output)
+
+    def test_verbose_output_redacts_windows_local_paths(self):
+        collector = make_collector()
+        collector.mark("a test")
+        raw_stack = (
+            "at process (C:\\\\Users\\\\user\\\\script.js:10:5)\n"
+            "at read (D:\\\\Windows\\\\app.log:20:3)"
+        )
+        collector.record(
+            severity="error",
+            text="Error reading file",
+            scope=SCOPE_SERVICE_WORKER,
+            source_url=f"chrome-extension://{EXT_ID}/background.js",
+            stack=raw_stack,
+        )
+        event = collector.events[-1]
+
+        with self._verbose_on():
+            output = format_debug_event(event, collector.classifier)
+
+        self.assertNotIn("C:\\\\", output)
+        self.assertNotIn("D:\\\\", output)
+        self.assertNotIn("Users", output)
+        self.assertNotIn("Windows", output)
+        self.assertIn("<local-path>", output)
+
+    def test_verbose_output_redacts_cookie_header(self):
+        collector = make_collector()
+        collector.mark("a test")
+        collector.record(
+            severity="error",
+            text=(
+                f"Cookie: session={SYNTHETIC_PRIVATE_MARKER}; path=/"
+            ),
+            scope=SCOPE_SERVICE_WORKER,
+            source_url=f"chrome-extension://{EXT_ID}/background.js",
+        )
+        event = collector.events[-1]
+
+        with self._verbose_on():
+            output = format_debug_event(event, collector.classifier)
+
+        self.assertNotIn(SYNTHETIC_PRIVATE_MARKER, output)
+        self.assertNotIn("session=", output)
+        self.assertIn("cookie: <redacted>", output.lower())
+
+    def test_verbose_output_redacts_set_cookie_header(self):
+        collector = make_collector()
+        collector.mark("a test")
+        collector.record(
+            severity="error",
+            text=(
+                f"Set-Cookie: session={SYNTHETIC_PRIVATE_MARKER}; "
+                f"HttpOnly; Secure"
+            ),
+            scope=SCOPE_SERVICE_WORKER,
+            source_url=f"chrome-extension://{EXT_ID}/background.js",
+        )
+        event = collector.events[-1]
+
+        with self._verbose_on():
+            output = format_debug_event(event, collector.classifier)
+
+        self.assertNotIn(SYNTHETIC_PRIVATE_MARKER, output)
+        self.assertNotIn("session=", output)
+        self.assertIn("set-cookie: <redacted>", output.lower())
+
+    def test_verbose_output_redacts_sensitive_query_and_fragment_in_message(self):
+        collector = make_collector()
+        collector.mark("a test")
+        collector.record(
+            severity="error",
+            text=(
+                f"Failed https://example.invalid/page"
+                f"?secret={SYNTHETIC_PRIVATE_MARKER}#frag"
+            ),
+            scope=SCOPE_PAGE,
+            source_url="https://example.invalid/page",
+        )
+        event = collector.events[-1]
+
+        with self._verbose_on():
+            output = format_debug_event(event)
+
+        self.assertNotIn("example.invalid", output)
+        self.assertNotIn(SYNTHETIC_PRIVATE_MARKER, output)
+        self.assertNotIn("secret=", output)
+        self.assertNotIn("#frag", output)
+        self.assertIn("<external-origin>", output)
+
+    def test_verbose_output_redacts_authorization_basic_credential(self):
+        """Authorization: Basic <cred> must redact the entire credential."""
+        collector = make_collector()
+        collector.mark("a test")
+        collector.record(
+            severity="error",
+            text=f"Authorization: Basic {SYNTHETIC_PRIVATE_MARKER}",
+            scope=SCOPE_SERVICE_WORKER,
+            source_url=f"chrome-extension://{EXT_ID}/background.js",
+        )
+        event = collector.events[-1]
+
+        with self._verbose_on():
+            output = format_debug_event(event, collector.classifier)
+
+        self.assertNotIn(SYNTHETIC_PRIVATE_MARKER, output)
+        self.assertNotIn("Basic", output)
+        self.assertIn("authorization: <redacted>", output.lower())
+
+    def test_verbose_output_redacts_multiple_cookie_pairs(self):
+        """Cookie: a=1; b=2; c=3 must not expose subsequent values."""
+        collector = make_collector()
+        collector.mark("a test")
+        collector.record(
+            severity="error",
+            text=(
+                f"Cookie: session={SYNTHETIC_PRIVATE_MARKER}; "
+                f"theme=dark; uid={SYNTHETIC_PRIVATE_MARKER}2"
+            ),
+            scope=SCOPE_SERVICE_WORKER,
+            source_url=f"chrome-extension://{EXT_ID}/background.js",
+        )
+        event = collector.events[-1]
+
+        with self._verbose_on():
+            output = format_debug_event(event, collector.classifier)
+
+        self.assertNotIn(SYNTHETIC_PRIVATE_MARKER, output)
+        self.assertNotIn("session=", output)
+        self.assertNotIn("theme=dark", output)
+        self.assertNotIn("uid=", output)
+        self.assertIn("cookie: <redacted>", output.lower())
+
+    def test_verbose_output_redacts_macOS_volumes_path(self):
+        """macOS /Volumes paths are masked."""
+        collector = make_collector()
+        collector.mark("a test")
+        raw_stack = (
+            f"at process (/Volumes/Data/project/script.js:10:5)\n"
+        )
+        collector.record(
+            severity="error",
+            text="Error reading file",
+            scope=SCOPE_SERVICE_WORKER,
+            source_url=f"chrome-extension://{EXT_ID}/background.js",
+            stack=raw_stack,
+        )
+        event = collector.events[-1]
+
+        with self._verbose_on():
+            output = format_debug_event(event, collector.classifier)
+
+        self.assertNotIn("/Volumes/", output)
+        self.assertNotIn("Data", output)
+        self.assertNotIn("project", output)
+        self.assertNotIn("script.js", output)
+        self.assertIn("<local-path>", output)
+
+    def test_debug_event_does_not_expose_external_url_filename(self):
+        """format_debug_event must not derive script filenames from external URLs."""
+        collector = make_collector()
+        collector.mark("a test")
+        collector.record(
+            severity="error",
+            text="External script error",
+            scope=SCOPE_PAGE,
+            source_url="https://evil.invalid/secret/path/script.js",
+        )
+        event = collector.events[-1]
+
+        with self._verbose_on():
+            output = format_debug_event(event)
+
+        self.assertNotIn("script.js", output)
+        self.assertNotIn("evil.invalid", output)
+        self.assertIn("source: <external-origin>", output)
+        self.assertIn("script: <unknown>", output)
+
+    def test_debug_event_does_not_expose_file_url_filename(self):
+        """format_debug_event must not derive script filenames from file:// URLs."""
+        collector = make_collector()
+        collector.mark("a test")
+        collector.record(
+            severity="error",
+            text="Local file error",
+            scope=SCOPE_PAGE,
+            source_url="file:///home/user/project/secret.js",
+        )
+        event = collector.events[-1]
+
+        with self._verbose_on():
+            output = format_debug_event(event)
+
+        self.assertNotIn("secret.js", output)
+        self.assertNotIn("/home/user/project", output)
+        self.assertIn("source: <local-file>", output)
+        self.assertIn("script: <unknown>", output)
+
+    def test_debug_event_keeps_fixture_script_filename(self):
+        """format_debug_event still derives script filenames for fixture pages."""
+        collector = ErrorCollector()
+        collector.mark("a test")
+        collector.record(
+            severity="error",
+            text="Fixture script error",
+            scope=SCOPE_PAGE,
+            source_url="http://localhost:8080/iframe-content.html",
+        )
+        event = collector.events[-1]
+
+        with self._verbose_on():
+            output = format_debug_event(event)
+
+        self.assertIn("iframe-content.html", output)
+        self.assertIn("source: http://localhost:8080/", output)
+
+    def test_debug_event_keeps_extension_script_filename(self):
+        """format_debug_event still derives script filenames for extension URLs."""
+        collector = make_collector()
+        collector.mark("a test")
+        collector.record(
+            severity="error",
+            text="Extension script error",
+            scope=SCOPE_SERVICE_WORKER,
+            source_url=f"chrome-extension://{EXT_ID}/background.js",
+        )
+        event = collector.events[-1]
+
+        with self._verbose_on():
+            output = format_debug_event(event, collector.classifier)
+
+        self.assertIn("background.js", output)
+        self.assertIn("source: chrome-extension://<extension>/", output)
+
+    def test_sanitizer_ordering_does_not_leave_credential_behind(self):
+        """Bearer before Authorization: combined header must be fully redacted."""
+        collector = make_collector()
+        collector.mark("a test")
+        collector.record(
+            severity="error",
+            text=f"Authorization: Bearer {SYNTHETIC_PRIVATE_MARKER}",
+            scope=SCOPE_SERVICE_WORKER,
+            source_url=f"chrome-extension://{EXT_ID}/background.js",
+        )
+        event = collector.events[-1]
+
+        with self._verbose_on():
+            output = format_debug_event(event, collector.classifier)
+
+        self.assertNotIn(SYNTHETIC_PRIVATE_MARKER, output)
+        self.assertNotIn("Bearer", output)
+        self.assertIn("authorization: <redacted>", output.lower())
+
+    def test_verbose_output_redacts_authorization_bearer_credential(self):
+        """Authorization: Bearer <cred> must redact the entire credential."""
+        collector = make_collector()
+        collector.mark("a test")
+        collector.record(
+            severity="error",
+            text=f"Authorization: Bearer {SYNTHETIC_PRIVATE_MARKER}",
+            scope=SCOPE_SERVICE_WORKER,
+            source_url=f"chrome-extension://{EXT_ID}/background.js",
+        )
+        event = collector.events[-1]
+
+        with self._verbose_on():
+            output = format_debug_event(event, collector.classifier)
+
+        self.assertNotIn(SYNTHETIC_PRIVATE_MARKER, output)
+        self.assertNotIn("bearer", output.lower())
+        self.assertIn("authorization: <redacted>", output.lower())
+
+    def test_verbose_output_redacts_set_cookie_multiple_pairs(self):
+        """Set-Cookie with multiple pairs must not expose any values."""
+        collector = make_collector()
+        collector.mark("a test")
+        collector.record(
+            severity="error",
+            text=(
+                f"Set-Cookie: session={SYNTHETIC_PRIVATE_MARKER}; "
+                f"path=/; csrf={SYNTHETIC_PRIVATE_MARKER}2; HttpOnly"
+            ),
+            scope=SCOPE_SERVICE_WORKER,
+            source_url=f"chrome-extension://{EXT_ID}/background.js",
+        )
+        event = collector.events[-1]
+
+        with self._verbose_on():
+            output = format_debug_event(event, collector.classifier)
+
+        self.assertNotIn(SYNTHETIC_PRIVATE_MARKER, output)
+        self.assertNotIn("session=", output)
+        self.assertNotIn("csrf=", output)
+        self.assertIn("set-cookie: <redacted>", output.lower())
+
+    def test_verbose_output_credential_headers_do_not_consume_subsequent_lines(self):
+        """Cookie/Authorization patterns must not cross line boundaries."""
+        collector = make_collector()
+        collector.mark("a test")
+        collector.record(
+            severity="error",
+            text=(
+                f"Cookie: session={SYNTHETIC_PRIVATE_MARKER}\n"
+                f"at cleanup (chrome-extension://{EXT_ID}/background.js:42:7)\n"
+                f"Authorization: Basic {SYNTHETIC_PRIVATE_MARKER}2\n"
+                f"next line after header"
+            ),
+            scope=SCOPE_SERVICE_WORKER,
+            source_url=f"chrome-extension://{EXT_ID}/background.js",
+        )
+        event = collector.events[-1]
+
+        with self._verbose_on():
+            output = format_debug_event(event, collector.classifier)
+
+        self.assertNotIn(SYNTHETIC_PRIVATE_MARKER, output)
+        self.assertNotIn("session=", output)
+        self.assertNotIn("basic", output.lower())
+        # Subsequent lines and stack frames must remain visible.
+        self.assertIn("at cleanup", output)
+        self.assertIn("42:7", output)
+        self.assertIn("next line after header", output)
+
+    def test_verbose_output_redacts_chrome_extension_url_query_and_fragment(self):
+        """chrome-extension:// URLs in messages lose query strings and fragments."""
+        collector = make_collector()
+        collector.mark("a test")
+        collector.record(
+            severity="error",
+            text=(
+                f"Error loading chrome-extension://{EXT_ID}/background.js"
+                f"?arbitrary_param=secret_value#fragment"
+            ),
+            scope=SCOPE_SERVICE_WORKER,
+            source_url=f"chrome-extension://{EXT_ID}/background.js",
+        )
+        event = collector.events[-1]
+
+        with self._verbose_on():
+            output = format_debug_event(event, collector.classifier)
+
+        self.assertNotIn(EXT_ID, output)
+        self.assertNotIn("arbitrary_param", output)
+        self.assertNotIn("secret_value", output)
+        self.assertNotIn("#fragment", output)
+        self.assertIn("chrome-extension://<extension>/background.js", output)
+
+    def test_verbose_output_redacts_external_url_with_port_in_message(self):
+        """External URLs with explicit ports are fully sanitized in messages."""
+        collector = make_collector()
+        collector.mark("a test")
+        collector.record(
+            severity="error",
+            text=(
+                f"Failed to fetch https://example.invalid:8443/secret/path"
+                f"?arbitrary_param=secret_value#fragment"
+            ),
+            scope=SCOPE_SERVICE_WORKER,
+            source_url=f"chrome-extension://{EXT_ID}/background.js",
+        )
+        event = collector.events[-1]
+
+        with self._verbose_on():
+            output = format_debug_event(event, collector.classifier)
+
+        self.assertNotIn("example.invalid", output)
+        self.assertNotIn("8443", output)
+        self.assertNotIn("secret/path", output)
+        self.assertNotIn("arbitrary_param", output)
+        self.assertNotIn("secret_value", output)
+        self.assertNotIn("#fragment", output)
+        self.assertIn("<external-origin>", output)
+
+    def test_verbose_output_redacts_external_url_with_port_in_stack_frame(self):
+        """External URLs with explicit ports are fully sanitized in stack frames,
+        while line:column info is preserved."""
+        collector = make_collector()
+        collector.mark("a test")
+        raw_stack = (
+            f"at fetch (https://example.invalid:8443/secret/script.js:10:5)\n"
+            f"at process (https://example.invalid:9000/other.js:20:3)"
+        )
+        collector.record(
+            severity="error",
+            text="External script error",
+            scope=SCOPE_SERVICE_WORKER,
+            source_url=f"chrome-extension://{EXT_ID}/background.js",
+            stack=raw_stack,
+        )
+        event = collector.events[-1]
+
+        with self._verbose_on():
+            output = format_debug_event(event, collector.classifier)
+
+        self.assertNotIn("example.invalid", output)
+        self.assertNotIn("8443", output)
+        self.assertNotIn("9000", output)
+        self.assertNotIn("secret/script.js", output)
+        self.assertNotIn("other.js", output)
+        self.assertNotIn("arbitrary_param", output)
+        self.assertIn("<external-origin>", output)
+        # Line:column info must be preserved.
+        self.assertIn(":10:5", output)
+        self.assertIn(":20:3", output)
+
+    def test_verbose_output_redacts_external_url_query_and_fragment_in_stack_frame(self):
+        """Query strings and fragments are stripped from external URLs in stack frames."""
+        collector = make_collector()
+        collector.mark("a test")
+        raw_stack = (
+            f"at load (https://evil.invalid/page.js"
+            f"?secret_param=secret_value#section1:42:7)"
+        )
+        collector.record(
+            severity="error",
+            text="External script error",
+            scope=SCOPE_PAGE,
+            source_url="https://evil.invalid/page.js",
+            stack=raw_stack,
+        )
+        event = collector.events[-1]
+
+        with self._verbose_on():
+            output = format_debug_event(event)
+
+        self.assertNotIn("evil.invalid", output)
+        self.assertNotIn("secret_param", output)
+        self.assertNotIn("secret_value", output)
+        self.assertNotIn("#section1", output)
+        self.assertIn("<external-origin>", output)
+        # Line:column info must be preserved.
+        self.assertIn(":42:7", output)
+
+    def test_verbose_output_redacts_colon_in_external_url_path_query_fragment(self):
+        """External URLs with colons in path, query, and fragment are fully
+        sanitized, including sensitive values that appear after a colon."""
+        collector = make_collector()
+        collector.mark("a test")
+        collector.record(
+            severity="error",
+            text=(
+                f"Failed to fetch https://example.invalid/path"
+                f"?token=secret:tail#fragment:more"
+            ),
+            scope=SCOPE_SERVICE_WORKER,
+            source_url=f"chrome-extension://{EXT_ID}/background.js",
+        )
+        event = collector.events[-1]
+
+        with self._verbose_on():
+            output = format_debug_event(event, collector.classifier)
+
+        self.assertNotIn("example.invalid", output)
+        self.assertNotIn("secret", output)
+        self.assertNotIn("secret:tail", output)
+        self.assertNotIn("fragment:more", output)
+        self.assertIn("<external-origin>", output)
+
+    def test_verbose_output_redacts_ipv6_external_url_with_port(self):
+        """External URLs with IPv6 hosts and explicit ports are fully sanitized."""
+        collector = make_collector()
+        collector.mark("a test")
+        collector.record(
+            severity="error",
+            text=(
+                f"Failed to fetch https://[::1]:8443/secret/path"
+                f"?token={SYNTHETIC_PRIVATE_MARKER}"
+            ),
+            scope=SCOPE_SERVICE_WORKER,
+            source_url=f"chrome-extension://{EXT_ID}/background.js",
+        )
+        event = collector.events[-1]
+
+        with self._verbose_on():
+            output = format_debug_event(event, collector.classifier)
+
+        self.assertNotIn("::1", output)
+        self.assertNotIn("8443", output)
+        self.assertNotIn("secret/path", output)
+        self.assertNotIn(SYNTHETIC_PRIVATE_MARKER, output)
+        self.assertIn("<external-origin>", output)
+
+    def test_verbose_output_redacts_userinfo_external_url(self):
+        """External URLs with userinfo (username:password@host) do not expose
+        credentials, even when sensitive markers appear after a colon."""
+        collector = make_collector()
+        collector.mark("a test")
+        collector.record(
+            severity="error",
+            text=(
+                f"Failed to fetch https://user:pass@example.invalid/path"
+                f"?token=secret:tail"
+            ),
+            scope=SCOPE_PAGE,
+            source_url="https://user:pass@example.invalid/path",
+        )
+        event = collector.events[-1]
+
+        with self._verbose_on():
+            output = format_debug_event(event)
+
+        self.assertNotIn("example.invalid", output)
+        self.assertNotIn("user", output)
+        self.assertNotIn("pass", output)
+        self.assertNotIn("secret:tail", output)
+        self.assertIn("<external-origin>", output)
+
+    def test_verbose_output_redacts_parentheses_in_external_url_path_in_message(self):
+        """Parentheses in external URL paths are fully sanitized in messages."""
+        collector = make_collector()
+        collector.mark("a test")
+        collector.record(
+            severity="error",
+            text=(
+                f"Failed to fetch https://example.invalid/private(foo)/secret-segment"
+            ),
+            scope=SCOPE_SERVICE_WORKER,
+            source_url=f"chrome-extension://{EXT_ID}/background.js",
+        )
+        event = collector.events[-1]
+
+        with self._verbose_on():
+            output = format_debug_event(event, collector.classifier)
+
+        self.assertNotIn("example.invalid", output)
+        self.assertNotIn("private(foo)", output)
+        self.assertNotIn("secret-segment", output)
+        self.assertIn("<external-origin>", output)
+
+    def test_verbose_output_redacts_apostrophe_in_external_url_path_in_message(self):
+        """Apostrophes in external URL paths are fully sanitized in messages."""
+        collector = make_collector()
+        collector.mark("a test")
+        collector.record(
+            severity="error",
+            text=(
+                f"Failed to fetch https://example.invalid/user's/private-segment"
+            ),
+            scope=SCOPE_SERVICE_WORKER,
+            source_url=f"chrome-extension://{EXT_ID}/background.js",
+        )
+        event = collector.events[-1]
+
+        with self._verbose_on():
+            output = format_debug_event(event, collector.classifier)
+
+        self.assertNotIn("example.invalid", output)
+        self.assertNotIn("user's", output)
+        self.assertNotIn("private-segment", output)
+        self.assertIn("<external-origin>", output)
+
+    def test_verbose_output_redacts_parentheses_and_query_in_external_url_in_message(self):
+        """Parentheses and query strings in external URLs are fully sanitized in messages."""
+        collector = make_collector()
+        collector.mark("a test")
+        collector.record(
+            severity="error",
+            text=(
+                f"Failed https://example.invalid/path(foo)?arbitrary_parameter=secret"
+            ),
+            scope=SCOPE_PAGE,
+            source_url="https://example.invalid/path",
+        )
+        event = collector.events[-1]
+
+        with self._verbose_on():
+            output = format_debug_event(event)
+
+        self.assertNotIn("example.invalid", output)
+        self.assertNotIn("path(foo)", output)
+        self.assertNotIn("arbitrary_parameter", output)
+        self.assertNotIn("secret", output)
+        self.assertIn("<external-origin>", output)
+
+    def test_verbose_output_redacts_apostrophe_query_fragment_in_external_url_in_message(self):
+        """Apostrophes with query and fragment in external URLs are fully sanitized in messages."""
+        collector = make_collector()
+        collector.mark("a test")
+        collector.record(
+            severity="error",
+            text=(
+                f"Failed https://example.invalid/path's?another_parameter=secret#fragment"
+            ),
+            scope=SCOPE_PAGE,
+            source_url="https://example.invalid/path",
+        )
+        event = collector.events[-1]
+
+        with self._verbose_on():
+            output = format_debug_event(event)
+
+        self.assertNotIn("example.invalid", output)
+        self.assertNotIn("path's", output)
+        self.assertNotIn("another_parameter", output)
+        self.assertNotIn("secret", output)
+        self.assertNotIn("#fragment", output)
+        self.assertIn("<external-origin>", output)
+
+    def test_verbose_output_redacts_parentheses_in_external_url_stack_frame(self):
+        """Parentheses in external URLs in stack frames are fully sanitized,
+        with :line:column info preserved."""
+        collector = make_collector()
+        collector.mark("a test")
+        raw_stack = (
+            f"at load (https://example.invalid/private(foo)/secret-segment:42:7)"
+        )
+        collector.record(
+            severity="error",
+            text="External script error",
+            scope=SCOPE_PAGE,
+            source_url="https://example.invalid/private/path",
+            stack=raw_stack,
+        )
+        event = collector.events[-1]
+
+        with self._verbose_on():
+            output = format_debug_event(event)
+
+        self.assertNotIn("example.invalid", output)
+        self.assertNotIn("private(foo)", output)
+        self.assertNotIn("secret-segment", output)
+        self.assertIn("<external-origin>", output)
+        self.assertIn(":42:7", output)
+
+    def test_verbose_output_redacts_apostrophe_in_external_url_stack_frame(self):
+        """Apostrophes in external URLs in stack frames are fully sanitized,
+        with :line:column info preserved."""
+        collector = make_collector()
+        collector.mark("a test")
+        raw_stack = (
+            f"at load (https://example.invalid/user's/private-segment:10:5)"
+        )
+        collector.record(
+            severity="error",
+            text="External script error",
+            scope=SCOPE_PAGE,
+            source_url="https://example.invalid/user/path",
+            stack=raw_stack,
+        )
+        event = collector.events[-1]
+
+        with self._verbose_on():
+            output = format_debug_event(event)
+
+        self.assertNotIn("example.invalid", output)
+        self.assertNotIn("user's", output)
+        self.assertNotIn("private-segment", output)
+        self.assertIn("<external-origin>", output)
+        self.assertIn(":10:5", output)
+
+    def test_verbose_output_redacts_parentheses_query_in_external_url_stack_frame(self):
+        """Parentheses and query strings in external URLs in stack frames
+        are fully sanitized, with :line:column preserved."""
+        collector = make_collector()
+        collector.mark("a test")
+        raw_stack = (
+            f"at load (https://example.invalid/path(foo)?arbitrary_parameter=secret:42:7)"
+        )
+        collector.record(
+            severity="error",
+            text="External script error",
+            scope=SCOPE_PAGE,
+            source_url="https://example.invalid/path",
+            stack=raw_stack,
+        )
+        event = collector.events[-1]
+
+        with self._verbose_on():
+            output = format_debug_event(event)
+
+        self.assertNotIn("example.invalid", output)
+        self.assertNotIn("path(foo)", output)
+        self.assertNotIn("arbitrary_parameter", output)
+        self.assertNotIn("secret", output)
+        self.assertIn("<external-origin>", output)
+        self.assertIn(":42:7", output)
+
+    def test_verbose_output_redacts_apostrophe_query_fragment_in_external_url_stack_frame(self):
+        """Apostrophes with query and fragment in external URLs in stack frames
+        are fully sanitized, with :line:column preserved."""
+        collector = make_collector()
+        collector.mark("a test")
+        raw_stack = (
+            f"at load (https://example.invalid/path's?another_parameter=secret#fragment:42:7)"
+        )
+        collector.record(
+            severity="error",
+            text="External script error",
+            scope=SCOPE_PAGE,
+            source_url="https://example.invalid/path",
+            stack=raw_stack,
+        )
+        event = collector.events[-1]
+
+        with self._verbose_on():
+            output = format_debug_event(event)
+
+        self.assertNotIn("example.invalid", output)
+        self.assertNotIn("path's", output)
+        self.assertNotIn("another_parameter", output)
+        self.assertNotIn("secret", output)
+        self.assertNotIn("#fragment", output)
+        self.assertIn("<external-origin>", output)
+        self.assertIn(":42:7", output)
+
+    def test_verbose_output_redacts_trailing_paren_after_line_column(self):
+        """Trailing ) after :line:column is trimmed so location info is preserved."""
+        collector = make_collector()
+        collector.mark("a test")
+        raw_stack = (
+            f"at load (https://evil.invalid/page.js"
+            f"?secret_param=secret_value#section1:42:7)"
+        )
+        collector.record(
+            severity="error",
+            text="External script error",
+            scope=SCOPE_PAGE,
+            source_url="https://evil.invalid/page.js",
+            stack=raw_stack,
+        )
+        event = collector.events[-1]
+
+        with self._verbose_on():
+            output = format_debug_event(event)
+
+        self.assertNotIn("evil.invalid", output)
+        self.assertNotIn("secret_param", output)
+        self.assertNotIn("secret_value", output)
+        self.assertIn("<external-origin>", output)
+        self.assertIn(":42:7", output)
+
+    def test_verbose_output_redacts_trailing_dot_after_line_column(self):
+        """Trailing . after :line:column is trimmed so location info is preserved."""
+        collector = make_collector()
+        collector.mark("a test")
+        raw_stack = (
+            f"at load (https://evil.invalid/page.js?secret=1:42:7.)"
+        )
+        collector.record(
+            severity="error",
+            text="External script error",
+            scope=SCOPE_PAGE,
+            source_url="https://evil.invalid/page.js",
+            stack=raw_stack,
+        )
+        event = collector.events[-1]
+
+        with self._verbose_on():
+            output = format_debug_event(event)
+
+        self.assertNotIn("evil.invalid", output)
+        self.assertIn("<external-origin>", output)
+        self.assertIn(":42:7", output)
 
 
 if __name__ == "__main__":
