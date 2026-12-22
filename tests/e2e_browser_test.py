@@ -14,6 +14,17 @@ Usage:
     .venv/bin/python tests/e2e_browser_test.py [--headed] [--keep-profile]
                                                  [--json report.json]
 
+Set FONT_CHANGER_E2E_DEBUG_ERRORS=1 to opt into verbose console-error
+diagnostics: the final diagnostics dump then includes, for each console
+error and page error, the actual error message, its type and severity, the
+scope and origin classification, the source URL without query string or
+fragment, the script location, a timestamp, the associated test, and the
+stack trace when available. Credential-like values are redacted and
+extension IDs / external hostnames / local paths are masked, but verbose
+output may still contain sensitive page/application information and must
+not be published or attached to public issues. With the variable unset,
+diagnostic output is unchanged.
+
 NOTE: Chromium needs to create a Unix-domain socket for its process-singleton
 lock, so this script must run outside a bubblewrap-style sandbox that blocks
 AF_UNIX sockets. The browser profile is always a throw-away temporary
@@ -69,8 +80,10 @@ from e2e_diagnostics import (  # noqa: E402
     apply_critical_errors,
     finish_test,
     format_critical_errors,
+    format_debug_event,
     format_event,
     unaccounted_critical_errors,
+    verbose_errors_enabled,
 )
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -4579,6 +4592,7 @@ def launch_browser(playwright, profile_dir: str, xdg_dir: str, headed: bool, ext
         headless=not headed,
         args=build_launch_args(extension_path),
         env={**os.environ, "XDG_CONFIG_HOME": xdg_dir},
+        chromium_sandbox=True,
     )
 
 
@@ -4599,6 +4613,12 @@ def main() -> int:
     print(f"Playwright version : {PLAYWRIGHT_VERSION}")
     print("Project root       : <resolved from script location>")
     print(f"Extension path     : {extension_desc}")
+
+    if verbose_errors_enabled():
+        print("VERBOSE DIAGNOSTICS ENABLED (FONT_CHANGER_E2E_DEBUG_ERRORS=1)")
+        print("Console-error details will be included in the diagnostics dump.")
+        print("This output may contain sensitive page/application information:")
+        print("do not publish it or attach it to public issues.")
 
     browser_version = "unknown"
     try:
@@ -4802,16 +4822,53 @@ def main() -> int:
 
                 # Final diagnostics dump
                 print("\n--- diagnostics ---")
+                verbose = verbose_errors_enabled()
+                if verbose:
+                    print(
+                        "Verbose console-error diagnostics (FONT_CHANGER_E2E_DEBUG_ERRORS=1):"
+                    )
+                    print(
+                        "This output may contain sensitive page/application information. "
+                        "Do not publish it or attach it to public issues."
+                    )
                 print("All console errors/warnings:")
-                errors = [c for c in diag.console if c["type"] in ("error", "warning")]
-                if not errors:
+                console_errors = [
+                    event
+                    for event in diag.events
+                    if event.kind == "console"
+                    and event.severity in ("error", "warning")
+                ]
+                if not console_errors:
                     print("  (none)")
-                for entry in errors:
-                    print(f"  [{entry['source']}/{entry['type']}] {entry['text']}")
-                if diag.page_errors:
+                for event in console_errors:
+                    entry = event.to_dict()
+                    if verbose:
+                        print(
+                            format_debug_event(event, diag.classifier).replace(
+                                "\n", "\n  "
+                            )
+                        )
+                    else:
+                        print(
+                            f"  [{entry['source']}/{entry['type']}] "
+                            f"{entry['text']}"
+                        )
+                page_error_events = [
+                    event
+                    for event in diag.events
+                    if event.kind == "exception" and event.scope == SCOPE_PAGE
+                ]
+                if page_error_events:
                     print("Page errors:")
-                    for err in diag.page_errors:
-                        print(f"  {err}")
+                    for event in page_error_events:
+                        if verbose:
+                            print(
+                                format_debug_event(
+                                    event, diag.classifier
+                                ).replace("\n", "\n  ")
+                            )
+                        else:
+                            print(f"  {event.to_dict()['text']}")
                 else:
                     print("Page errors: (none)")
 
