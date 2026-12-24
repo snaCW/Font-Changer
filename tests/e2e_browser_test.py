@@ -12,7 +12,7 @@ revision already present in ~/.cache/ms-playwright.
 
 Usage:
     .venv/bin/python tests/e2e_browser_test.py [--headed] [--keep-profile]
-                                                 [--json report.json]
+                                                 [--time] [--json report.json]
 
 Set FONT_CHANGER_E2E_DEBUG_ERRORS=1 to opt into verbose console-error
 diagnostics: the final diagnostics dump then includes, for each console
@@ -1116,19 +1116,34 @@ def get_shadow_status(sw, tab_id, frame_id: int = 0) -> dict:
 
 
 class Results:
-    def __init__(self) -> None:
+    def __init__(self, show_timing: bool = False) -> None:
         self.entries: list[dict] = []
+        self.show_timing = show_timing
+        self._test_start: float | None = None
+
+    def start_test(self) -> None:
+        """Record the start time of the test about to run."""
+        self._test_start = time.perf_counter()
 
     def add(self, name: str, status: str, detail: str = "") -> None:
         detail = redact_machine_paths(detail) if detail else ""
+
+        elapsed: float | None = None
+        if self._test_start is not None:
+            elapsed = time.perf_counter() - self._test_start
+            self._test_start = None
 
         self.entries.append({
             "name": name,
             "status": status,
             "detail": detail,
+            **({"elapsed": elapsed} if elapsed is not None else {}),
         })
 
-        print(f"  [{status:7}] {name}")
+        if self.show_timing and elapsed is not None:
+            print(f"  [{status:7}] {name}  ({elapsed:.2f}s)")
+        else:
+            print(f"  [{status:7}] {name}")
 
         if detail:
             for line in detail.splitlines():
@@ -4537,6 +4552,7 @@ def parse_args():
     parser = argparse.ArgumentParser()
     parser.add_argument("--headed", action="store_true", help="run with a visible browser")
     parser.add_argument("--keep-profile", action="store_true", help="keep the temp profile")
+    parser.add_argument("--time", action="store_true", help="print the time taken for each test")
     parser.add_argument("--json", help="write a JSON report to this path")
     parser.add_argument("--extension-path", help="path to the unpacked extension to test (default: project root)")
     return parser.parse_args()
@@ -4599,7 +4615,7 @@ def main() -> int:
     args = parse_args()
     extension_path, extension_desc = resolve_extension_path(args.extension_path)
 
-    results = Results()
+    results = Results(show_timing=args.time)
     diag = Diagnostics()
     server = FixtureServer()
 
@@ -4743,6 +4759,7 @@ def main() -> int:
                     # Re-install the forwarder: the MV3 worker may have been
                     # recycled since the previous test.
                     ensure_sw_error_forwarder(context, sw)
+                    results.start_test()
                     test(context, sw, diag, results)
 
                 # ----------------------------------------------------------------
