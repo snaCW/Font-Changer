@@ -38,7 +38,7 @@ The script:
 - runs **18 iframe/Shadow DOM tests + 29 profile-management tests** in that one browser session;
 - prints `PASS` / `FAIL` / `BLOCKED` per test plus browser version, Playwright version, console output, frame IDs/URLs, shadow-root inspection dumps and registry state.
 
-Options: `--headed`, `--keep-profile`, `--json <path>`.
+Options: `--headed`, `--keep-profile`, `--time`, `--json <path>`.
 
 > **Sandbox note:** Chromium creates a Unix-domain socket for its process-singleton lock. If the environment blocks `AF_UNIX` sockets, Chromium dies with
 > `process_singleton_posix.cc: Check failed: . socket() failed: Operation not permitted`.
