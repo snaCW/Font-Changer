@@ -610,14 +610,72 @@ def computed_font(frame) -> str | None:
         return None
 
 
-def wait_for_font(frame, timeout: float = 15.0) -> str | None:
+def wait_for_font(frame, timeout: float = 15.0, sw=None) -> str:
+    """Wait until the frame's computed font-family is the extension font.
+
+    This is a *required* wait: the extension font (``vazirmatn``) must be
+    applied to the frame within ``timeout``. On success the computed
+    font-family string is returned. On timeout it raises PlaywrightError with
+    diagnostic detail (expected font, actual computed font, frame URL, timeout
+    and active profile id when ``sw`` is given) so the test fails explicitly
+    instead of burning the full timeout and silently continuing.
+
+    Callers that intentionally tolerate a missing font should poll
+    ``computed_font`` directly instead of using this helper.
+    """
+    expected = EXPECTED_FONT
+
     def probe():
         font = computed_font(frame)
-        if font and EXPECTED_FONT in font.lower():
+        if font and expected in font.lower():
             return font
         return None
 
-    return wait_until(probe, timeout=timeout)
+    result = wait_until(probe, timeout=timeout)
+    if result is not None:
+        return result
+
+    actual = None
+    url = ""
+    try:
+        actual = computed_font(frame)
+    except PlaywrightError:
+        actual = None
+    try:
+        url = frame.evaluate("() => location.href") or ""
+    except PlaywrightError:
+        url = ""
+    active = None
+    if sw is not None:
+        try:
+            active = sw_evaluate(sw, "() => activeProfile.id", retries=1)
+        except PlaywrightError:
+            active = None
+
+    detail = (
+        f"font wait timed out after {timeout}s: expected the computed "
+        f"font-family to contain {expected!r}, got {actual!r}; "
+        f"frame URL: {url!r}"
+    )
+    if active is not None:
+        detail += f"; active profile: {active!r}"
+
+    raise PlaywrightError(detail)
+
+
+def reset_to_default_profile(sw) -> None:
+    """Re-establish the built-in default (Vazirmatn) profile as the active profile.
+
+    Profile-management tests leave a custom profile active. Tests that navigate
+    to a fixture page and then wait for the default font call this first, so
+    the wait's precondition -- the page carries vazirmatn from the default
+    profile -- is actually established instead of timing out for 15 seconds.
+    """
+    sw_evaluate(
+        sw,
+        f"() => chrome.storage.sync.set({{'{ACTIVE_PROFILE_KEY}': 'default'}})",
+    )
+    wait_until(lambda: live_active_id(sw) == 'default', timeout=15.0)
 
 
 def frame_infos(page) -> list[dict]:
@@ -1214,9 +1272,7 @@ def test_dynamic_same_origin_iframe(ctx, sw, diag, results) -> None:
     page = ctx.new_page()
     try:
         page.goto(f"{MAIN_ORIGIN}/iframe-dynamic.html", wait_until="load")
-        if not wait_for_font(page.main_frame):
-            finish(results, diag, name, FAIL, "main frame never received the extension font")
-            return
+        wait_for_font(page.main_frame)
 
         page.click("#add-same-origin")
 
@@ -1915,10 +1971,7 @@ def test_shadow_dynamic_attachment(ctx, sw, diag, results) -> None:
     try:
         url = f"{MAIN_ORIGIN}/shadow-dom-dynamic.html"
         page.goto(url, wait_until="load")
-        if not wait_for_font(page.main_frame, timeout=20):
-            finish(results, diag, name, FAIL,
-                   "the light DOM never received the extension font")
-            return
+        wait_for_font(page.main_frame, timeout=20)
 
         # A brand new host is inserted into the document and gets a root.
         page.click("#create-shadow-1")
@@ -1981,10 +2034,7 @@ def test_shadow_existing_connected_hosts(ctx, sw, diag, results) -> None:
     try:
         url = f"{MAIN_ORIGIN}/shadow-existing-host.html"
         page.goto(url, wait_until="load")
-        if not wait_for_font(page.main_frame, timeout=20):
-            finish(results, diag, name, FAIL,
-                   "the light DOM never received the extension font")
-            return
+        wait_for_font(page.main_frame, timeout=20)
 
         page.click("#attach-1")
         host1 = wait_for_shadow_styled(
@@ -2502,10 +2552,7 @@ def test_shadow_closed_root_is_safe(ctx, sw, diag, results) -> None:
         url = f"{MAIN_ORIGIN}/shadow-dom-closed.html"
         page.goto(url, wait_until="load")
 
-        if not wait_for_font(page.main_frame, timeout=20):
-            finish(results, diag, name, FAIL,
-                   "the light DOM never received the extension font")
-            return
+        wait_for_font(page.main_frame, timeout=20)
 
         state = page.evaluate(
             "() => {"
@@ -2771,26 +2818,74 @@ def add_rule(page, hostname, font="", action="font", description=""):
     return index
 
 
+def _frame_url(frame) -> str:
+    """Live document URL of a frame, best effort."""
+    try:
+        return frame.evaluate("() => location.href") or ""
+    except PlaywrightError:
+        return ""
+
+
+def _font_wait_fail(frame, font_name, timeout, actual, relation: str) -> None:
+    """Raise PlaywrightError with diagnostics for a timed-out font wait."""
+    detail = (
+        f"font wait timed out after {timeout}s: expected the computed "
+        f"font-family to {relation} {font_name!r}, got {actual!r}; "
+        f"frame URL: {_frame_url(frame)!r}"
+    )
+    raise PlaywrightError(detail)
+
+
 def wait_for_font_name(frame, font_name, timeout=15.0):
-    """Wait until the rendered font-family of the frame contains font_name."""
+    """Wait until the rendered font-family of the frame contains font_name.
+
+    This is a *required* wait: on success the computed font-family string is
+    returned. On timeout it raises PlaywrightError with diagnostic detail
+    (expected font, actual computed font, frame URL, timeout) so the test
+    fails explicitly instead of burning the full timeout and silently
+    continuing on a weak assertion.
+    """
     def probe():
         font = computed_font(frame)
         if font and font_name.lower() in font.lower():
             return font
         return None
 
-    return wait_until(probe, timeout=timeout)
+    result = wait_until(probe, timeout=timeout)
+    if result is not None:
+        return result
+    actual = None
+    try:
+        actual = computed_font(frame)
+    except PlaywrightError:
+        actual = None
+    _font_wait_fail(frame, font_name, timeout, actual, "contain")
 
 
 def font_without(frame, font_name, timeout=15.0):
-    """Wait until the rendered font-family no longer contains font_name."""
+    """Wait until the rendered font-family no longer contains font_name.
+
+    This is a *required* wait: on success the computed font-family string is
+    returned. On timeout it raises PlaywrightError with diagnostic detail
+    (expected font, actual computed font, frame URL, timeout) so the test
+    fails explicitly instead of burning the full timeout and silently
+    continuing on a weak assertion.
+    """
     def probe():
         font = computed_font(frame)
         if font and font_name.lower() not in font.lower():
             return font
         return None
 
-    return wait_until(probe, timeout=timeout)
+    result = wait_until(probe, timeout=timeout)
+    if result is not None:
+        return result
+    actual = None
+    try:
+        actual = computed_font(frame)
+    except PlaywrightError:
+        actual = None
+    _font_wait_fail(frame, font_name, timeout, actual, "not contain")
 
 
 def import_file(page, path) -> None:
@@ -3311,8 +3406,9 @@ def test_activate_profile_applies_to_page(ctx, sw, diag, results) -> None:
     fixture = None
     try:
         fixture = ctx.new_page()
+        reset_to_default_profile(sw)
         fixture.goto(f"{MAIN_ORIGIN}/index.html", wait_until="load")
-        wait_for_font(fixture.main_frame)
+        wait_for_font(fixture.main_frame, sw=sw)
 
         page = open_options(ctx, sw)
         with dialog_answers(page, "Mono"):
@@ -3355,11 +3451,12 @@ def test_switch_updates_other_tabs(ctx, sw, diag, results) -> None:
     second = None
     try:
         first = ctx.new_page()
-        first.goto(f"{MAIN_ORIGIN}/index.html", wait_until="load")
         second = ctx.new_page()
+        reset_to_default_profile(sw)
+        first.goto(f"{MAIN_ORIGIN}/index.html", wait_until="load")
         second.goto(f"{CROSS_ORIGIN}/index.html", wait_until="load")
-        wait_for_font(first.main_frame)
-        wait_for_font(second.main_frame)
+        wait_for_font(first.main_frame, sw=sw)
+        wait_for_font(second.main_frame, sw=sw)
 
         page = open_options(ctx, sw)
         with dialog_answers(page, "Everywhere"):
@@ -3401,8 +3498,9 @@ def test_rule_add_and_delete(ctx, sw, diag, results) -> None:
     fixture = None
     try:
         fixture = ctx.new_page()
+        reset_to_default_profile(sw)
         fixture.goto(f"{MAIN_ORIGIN}/index.html", wait_until="load")
-        wait_for_font(fixture.main_frame)
+        wait_for_font(fixture.main_frame, sw=sw)
 
         page = open_options(ctx, sw)
         with dialog_answers(page, "Rules"):
@@ -3478,11 +3576,12 @@ def test_rule_wildcard_and_precedence(ctx, sw, diag, results) -> None:
     blog = None
     try:
         shop = ctx.new_page()
-        shop.goto(f"http://{SUB_DOMAIN}:8080/index.html", wait_until="load")
         blog = ctx.new_page()
+        reset_to_default_profile(sw)
+        shop.goto(f"http://{SUB_DOMAIN}:8080/index.html", wait_until="load")
         blog.goto(f"http://{OTHER_DOMAIN}:8080/index.html", wait_until="load")
-        wait_for_font(shop.main_frame)
-        wait_for_font(blog.main_frame)
+        wait_for_font(shop.main_frame, sw=sw)
+        wait_for_font(blog.main_frame, sw=sw)
 
         page = open_options(ctx, sw)
         with dialog_answers(page, "Wildcards"):
@@ -3536,8 +3635,9 @@ def test_rule_disable_and_reenable(ctx, sw, diag, results) -> None:
     fixture = None
     try:
         fixture = ctx.new_page()
+        reset_to_default_profile(sw)
         fixture.goto(f"{MAIN_ORIGIN}/index.html", wait_until="load")
-        wait_for_font(fixture.main_frame)
+        wait_for_font(fixture.main_frame, sw=sw)
 
         page = open_options(ctx, sw)
         with dialog_answers(page, "Toggles"):
@@ -3753,8 +3853,9 @@ def test_popup_current_site_rule(ctx, sw, diag, results) -> None:
         profile = create_profile_via_sw(sw, "Popup rules")
 
         fixture = ctx.new_page()
+        reset_to_default_profile(sw)
         fixture.goto(f"{MAIN_ORIGIN}/index.html", wait_until="load")
-        wait_for_font(fixture.main_frame)
+        wait_for_font(fixture.main_frame, sw=sw)
 
         popup = open_popup_for(ctx, sw, fixture)
         popup_active_profile(popup, profile["id"])
@@ -3817,8 +3918,9 @@ def test_popup_disable_and_remove_site_rule(ctx, sw, diag, results) -> None:
         profile = create_profile_via_sw(sw, "Disable site")
 
         fixture = ctx.new_page()
+        reset_to_default_profile(sw)
         fixture.goto(f"{MAIN_ORIGIN}/index.html", wait_until="load")
-        wait_for_font(fixture.main_frame)
+        wait_for_font(fixture.main_frame, sw=sw)
 
         popup = open_popup_for(ctx, sw, fixture)
         popup_active_profile(popup, profile["id"])

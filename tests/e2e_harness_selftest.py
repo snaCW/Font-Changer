@@ -182,6 +182,120 @@ def run(diag, sw, page, results, st) -> None:
         f"critical={len(critical)} exceptions={len(exceptions)}",
     )
 
+    # 7. wait_for_font reports success on a styled page.
+    name = "wait_for_font reports success on a styled page"
+    diag.mark(name)
+    runner.sw_evaluate(
+        sw,
+        f"() => chrome.storage.sync.set({{'{runner.ACTIVE_PROFILE_KEY}': 'default'}})",
+    )
+    page.goto(f"{runner.MAIN_ORIGIN}/iframe-dynamic.html", wait_until="load")
+    start = time.time()
+    font = runner.wait_for_font(page.main_frame, sw=sw)
+    elapsed = time.time() - start
+    st.check(
+        name,
+        bool(font)
+        and "vazirmatn" in font.lower()
+        and elapsed < 5.0,
+        f"font={font!r} elapsed={elapsed:.2f}s",
+    )
+
+    # 8. wait_for_font fails fast and explicitly on an unstyled page instead of
+    #    burning the full timeout and silently returning None.
+    name = "wait_for_font fails fast and explicitly on an unstyled page"
+    diag.mark(name)
+    runner.sw_evaluate(
+        sw,
+        f"() => chrome.storage.sync.set({{'{runner.ACTIVE_PROFILE_KEY}': 'disabled'}})",
+    )
+    page.goto(f"{runner.MAIN_ORIGIN}/iframe-dynamic.html", wait_until="load")
+    start = time.time()
+    raised = False
+    message = ""
+    try:
+        runner.wait_for_font(page.main_frame, sw=sw, timeout=3.0)
+    except runner.PlaywrightError as exc:
+        raised = True
+        message = str(exc)
+    elapsed = time.time() - start
+    st.check(
+        name,
+        raised
+        and elapsed < 6.0
+        and "vazirmatn" in message
+        and "timed out" in message,
+        f"raised={raised} elapsed={elapsed:.2f}s message={message!r}",
+    )
+
+    # 9. wait_for_font_name returns quickly when the expected font is present,
+    #    and fails fast and explicitly when it is absent.
+    name = "wait_for_font_name succeeds on a styled page"
+    diag.mark(name)
+    runner.sw_evaluate(
+        sw,
+        f"() => chrome.storage.sync.set({{'{runner.ACTIVE_PROFILE_KEY}': 'default'}})",
+    )
+    page.goto(f"{runner.MAIN_ORIGIN}/iframe-dynamic.html", wait_until="load")
+    start = time.time()
+    font = runner.wait_for_font_name(page.main_frame, "vazirmatn")
+    elapsed = time.time() - start
+    st.check(
+        name,
+        bool(font) and "vazirmatn" in font.lower() and elapsed < 5.0,
+        f"font={font!r} elapsed={elapsed:.2f}s",
+    )
+
+    name = "wait_for_font_name fails fast and explicitly when the font is absent"
+    diag.mark(name)
+    page.goto(f"{runner.MAIN_ORIGIN}/iframe-dynamic.html", wait_until="load")
+    start = time.time()
+    raised = False
+    message = ""
+    try:
+        runner.wait_for_font_name(page.main_frame, "Courier New", timeout=3.0)
+    except runner.PlaywrightError as exc:
+        raised = True
+        message = str(exc)
+    elapsed = time.time() - start
+    st.check(
+        name,
+        raised
+        and elapsed < 6.0
+        and "Courier New" in message
+        and "timed out" in message,
+        f"raised={raised} elapsed={elapsed:.2f}s message={message!r}",
+    )
+
+    # 10. font_without fails fast and explicitly when the font never disappears.
+    name = "font_without fails fast and explicitly when the font persists"
+    diag.mark(name)
+    runner.sw_evaluate(
+        sw,
+        f"() => chrome.storage.sync.set({{'{runner.ACTIVE_PROFILE_KEY}': 'default'}})",
+    )
+    page.goto(f"{runner.MAIN_ORIGIN}/iframe-dynamic.html", wait_until="load")
+    # Establish the precondition: vazirmatn is applied, so "font without
+    # vazirmatn" is false when the wait starts and stays false.
+    runner.wait_for_font(page.main_frame, sw=sw)
+    start = time.time()
+    raised = False
+    message = ""
+    try:
+        runner.font_without(page.main_frame, "vazirmatn", timeout=3.0)
+    except runner.PlaywrightError as exc:
+        raised = True
+        message = str(exc)
+    elapsed = time.time() - start
+    st.check(
+        name,
+        raised
+        and elapsed < 6.0
+        and "vazirmatn" in message
+        and "timed out" in message,
+        f"raised={raised} elapsed={elapsed:.2f}s message={message!r}",
+    )
+
 
 def main() -> int:
     st = SelfTest()
