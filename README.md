@@ -92,6 +92,25 @@ Font Changer can be loaded as an unpacked extension.
 
 The browser will display the permissions requested by the extension during installation.
 
+### Installing from a GitHub Release
+
+You can also install Font Changer from an official release ZIP published on GitHub. The ZIP archive itself cannot be loaded directly — it must be extracted first.
+
+1. Open the [GitHub Releases page](https://github.com/snaCW/Font-Changer/releases).
+2. Download `Font-Changer-v2.0.zip`.
+3. Extract the archive to a folder on your computer.
+4. Open your Chromium-based browser's extensions page (`chrome://extensions` in Chrome).
+5. Enable **Developer mode**.
+6. Select **Load unpacked**.
+7. Choose the **extracted folder** that contains `manifest.json`.
+8. Pin Font Changer to your toolbar for convenient access.
+
+The browser will display the permissions requested by the extension during installation.
+
+These steps are for end users who download a release ZIP. If you cloned or downloaded the repository source code, use the unpacked steps above, choosing the project directory that contains `manifest.json`.
+
+Font Changer is not available through the Chrome Web Store or Microsoft Edge Add-ons.
+
 ## Getting started
 
 1. Open Font Changer from your browser toolbar.
@@ -113,6 +132,23 @@ Some browser restrictions still apply:
 - **Browser-internal pages:** Pages such as browser settings and other restricted browser interfaces cannot be modified.
 - **Cross-origin frames:** Access depends on the browser's extension permission model and the relevant host permissions.
 - **Web fonts:** Loading external font resources depends on network availability and the resource provider.
+
+## Permissions
+
+Font Changer requests the following permissions and host access:
+
+- **`scripting`** — Lets the extension inject font styles into web pages and frames. This is how Font Changer applies your chosen font without modifying the website's own code.
+- **`storage`** — Lets the extension save your profiles, settings, font library, and active profile in the browser's storage so they persist across sessions.
+- **`webNavigation`** — Lets the extension inspect tab and frame navigation so it can detect when a page or iframe navigates to a different website and reapply or remove fonts accordingly.
+- **`<all_urls>`** — Lets the extension run on any website you visit, not only on tabs where you click the extension icon. This broad access is required because Font Changer processes website hostnames and frame origins to determine where font rules apply, including in cross-origin iframes. The extension's storage retains hostnames and an internal origin marker (the CSS author origin used when injecting styles) rather than complete page URLs. Website origins are processed at runtime for iframe handling but are not persisted; complete URLs, paths, query parameters, fragments and URL credentials are not retained.
+
+Font Changer does not access browser-internal pages (such as `chrome://` settings). Tab and frame URL values are obtained temporarily through browser APIs only to extract hostnames for matching and navigation reconciliation. Complete URLs are not retained — paths, query parameters, fragments and URL credentials are not stored.
+
+## Privacy
+
+Font Changer is designed to keep your data in your browser. Your profiles, settings, and font library are stored using the browser's own storage APIs, and no browsing data is sent to the project maintainers. When browser synchronization is enabled, your synced configuration is managed by your browser — not by Font Changer's own servers.
+
+For details, see [PRIVACY.md](PRIVACY.md).
 
 ## Development and testing
 
@@ -165,5 +201,3 @@ The project has a working profile-management interface, website-specific font ru
 The real-browser test suite has passed **46 tests** in the current verified run.
 
 ---
-
-*More documentation, screenshots, and project information can be added as the project develops.*
