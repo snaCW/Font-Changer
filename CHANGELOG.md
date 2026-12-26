@@ -2,7 +2,7 @@
 
 All notable changes to Font Changer are documented here.
 
-## [2.0] - 2026-12-19
+## [2.0] - 2026-12-26
 
 ### Added
 
