@@ -3,8 +3,8 @@
   "name": "Font Changer",
   "version": "2.0",
   "description": "Change fonts on websites with customizable profiles",
-  "permissions": ["activeTab", "scripting", "storage", "webNavigation"],
-  "host_permissions": ["https://cdn.jsdelivr.net/*", "<all_urls>"],
+  "permissions": ["scripting", "storage", "webNavigation"],
+  "host_permissions": ["<all_urls>"],
   "minimum_chrome_version": "102",
   "background": {
     "service_worker": "background.js",
