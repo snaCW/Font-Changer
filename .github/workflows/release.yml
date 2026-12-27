@@ -1,13 +1,20 @@
-
 name: Release
 
 on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Existing release tag to publish (e.g. v2.0)"
+        required: true
+        type: string
 
+# Serialize by resolved release tag so a manual dispatch and an automatic
+# tag push for the same tag never publish concurrently.
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ github.event_name == 'workflow_dispatch' && github.event.inputs.release_tag || github.ref_name }}
   cancel-in-progress: false
 
 jobs:
@@ -18,11 +25,44 @@ jobs:
     permissions:
       contents: read
 
+    outputs:
+      release_tag: ${{ steps.resolve-tag.outputs.release_tag }}
+      version: ${{ steps.resolve-tag.outputs.version }}
+      artifact: ${{ steps.resolve-tag.outputs.artifact }}
+
     steps:
+      # Lightweight preliminary validation of untrusted manual input before
+      # anything is checked out. Automatic tag events skip this step and use
+      # their triggering tag directly.
+      - name: Validate manual release tag input
+        if: github.event_name == 'workflow_dispatch'
+        shell: bash
+        env:
+          # Untrusted workflow input is passed through the environment, never
+          # interpolated directly into shell source.
+          RELEASE_TAG_INPUT: ${{ inputs.release_tag }}
+        run: |
+          # Reject empty input before any checkout of unvalidated input.
+          if [[ -z "$RELEASE_TAG_INPUT" ]]; then
+            echo "::error::Requested release tag is invalid."
+            exit 1
+          fi
+
+          # Allow only a well-formed release tag (v<digits>.<digits>[.<digits>...]).
+          # This rejects shell metacharacters, newlines, spaces, and other
+          # dangerous input before it can reach the checkout action.
+          if [[ ! "$RELEASE_TAG_INPUT" =~ ^v[0-9]+(\.[0-9]+)+$ ]]; then
+            echo "::error::Requested release tag is invalid."
+            exit 1
+          fi
+
       - name: Check out repository
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          # Automatic tag events check out the triggering tag (github.ref).
+          # Manual dispatches check out the requested release tag. Never main.
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || github.ref }}
 
       - name: Set up Node.js
         uses: actions/setup-node@v7
@@ -34,22 +74,81 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install Playwright
-        run: python -m pip install "playwright==1.64.0"
-
-      - name: Verify release tag matches manifest.json
+      - name: Resolve and strictly validate release tag
+        id: resolve-tag
         shell: bash
+        env:
+          # Untrusted workflow input is passed through the environment, never
+          # interpolated directly into shell source.
+          RELEASE_TAG_INPUT: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || '' }}
         run: |
-          TAG_VERSION="${GITHUB_REF_NAME#v}"
-          MANIFEST_VERSION="$(python -c \
-            "import json; print(json.load(open('manifest.json'))['version'])")"
+          # Resolve the requested tag based on the event type.
+          if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
+            RELEASE_TAG="$RELEASE_TAG_INPUT"
+          else
+            RELEASE_TAG="${GITHUB_REF_NAME}"
+          fi
 
-          if [[ "$TAG_VERSION" != "$MANIFEST_VERSION" ]]; then
-            echo "::error::Release tag does not match manifest.json"
-            echo "Tag version: $TAG_VERSION"
-            echo "Manifest version: $MANIFEST_VERSION"
+          # Reject empty input immediately.
+          if [[ -z "$RELEASE_TAG" ]]; then
+            echo "::error::Requested release tag is invalid."
             exit 1
           fi
+
+          # The tag must begin with 'v'.
+          case "$RELEASE_TAG" in
+            v*) ;;
+            *)
+              echo "::error::Requested release tag is invalid."
+              exit 1
+              ;;
+          esac
+
+          # Validate the tag as a well-formed Git reference. Note that ref-format
+          # validation alone is not a strict allowlist (some inputs such as
+          # v2.0;test may pass); the exact manifest equality check below is the
+          # final gate that prevents invalid tags from reaching publication.
+          if ! git check-ref-format "refs/tags/${RELEASE_TAG}" >/dev/null 2>&1; then
+            echo "::error::Requested release tag is invalid."
+            exit 1
+          fi
+
+          # Read the actual version from manifest.json.
+          MANIFEST_VERSION="$(python -c 'import json; print(json.load(open("manifest.json"))["version"])')"
+
+          # Require exact equality: RELEASE_TAG == "v${MANIFEST_VERSION}".
+          # This is the final strict allowlist for this release; a tag such as
+          # v2.0;test may pass ref-format validation but fails here.
+          if [[ "$RELEASE_TAG" != "v${MANIFEST_VERSION}" ]]; then
+            echo "::error::Requested release tag does not match manifest.json."
+            exit 1
+          fi
+
+          # Confirm the local tag exists (full history/tags were fetched).
+          if ! git rev-parse -q --verify "refs/tags/${RELEASE_TAG}" >/dev/null 2>&1; then
+            echo "::error::Requested release tag does not exist."
+            exit 1
+          fi
+
+          # Resolve the tag commit and confirm it is identical to HEAD, i.e.
+          # the checked-out commit really is the tagged commit.
+          TAG_COMMIT="$(git rev-parse "refs/tags/${RELEASE_TAG}^{commit}")"
+          HEAD_COMMIT="$(git rev-parse HEAD)"
+          if [[ "$TAG_COMMIT" != "$HEAD_COMMIT" ]]; then
+            echo "::error::Requested release tag does not point to the checked-out commit."
+            exit 1
+          fi
+
+          VERSION="${RELEASE_TAG#v}"
+          ARTIFACT="font-changer-release-Font-Changer-v${VERSION}.zip"
+
+          # Safe output writing via printf (values are arguments, not format).
+          printf 'release_tag=%s\n' "$RELEASE_TAG" >> "$GITHUB_OUTPUT"
+          printf 'version=%s\n' "$VERSION" >> "$GITHUB_OUTPUT"
+          printf 'artifact=%s\n' "$ARTIFACT" >> "$GITHUB_OUTPUT"
+
+      - name: Install Playwright
+        run: python -m pip install "playwright==1.64.0"
 
       - name: Run Node regression tests
         run: node --test test-registry.mjs
@@ -98,7 +197,7 @@ jobs:
       - name: Upload release artifact
         uses: actions/upload-artifact@v7
         with:
-          name: font-changer-release-${{ steps.package.outputs.zip }}
+          name: ${{ steps.resolve-tag.outputs.artifact }}
           path: |
             dist/${{ steps.package.outputs.zip }}
             dist/SHA256SUMS
@@ -113,27 +212,25 @@ jobs:
       contents: write
 
     steps:
-      - name: Determine release artifact name
-        id: release
-        shell: bash
-        run: |
-          VERSION="${GITHUB_REF_NAME#v}"
-          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
-          echo "artifact=font-changer-release-Font-Changer-v${VERSION}.zip" >> "$GITHUB_OUTPUT"
-
       - name: Download release artifact
         uses: actions/download-artifact@v8
         with:
-          name: ${{ steps.release.outputs.artifact }}
+          name: ${{ needs.verify.outputs.artifact }}
           path: dist/release
 
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          # Verified job outputs are passed through the environment, never
+          # interpolated directly into shell source.
+          RELEASE_TAG: ${{ needs.verify.outputs.release_tag }}
+          VERSION: ${{ needs.verify.outputs.version }}
         run: |
-          VERSION="${{ steps.release.outputs.version }}"
-          ZIP_PATH="dist/release/Font-Changer-v${VERSION}.zip"
-          CHECKSUM_PATH="dist/release/SHA256SUMS"
+          ZIP_PATH="Font-Changer-v${VERSION}.zip"
+          CHECKSUM_PATH="SHA256SUMS"
+
+          cd dist/release
 
           test -f "$ZIP_PATH" \
             || { echo "::error::Verified ZIP not found in downloaded artifact"; exit 1; }
@@ -141,13 +238,12 @@ jobs:
             || { echo "::error::Verified checksum not found in downloaded artifact"; exit 1; }
 
           # Verify the checksum matches the downloaded ZIP before publishing.
-          cd dist/release
-          sha256sum --check SHA256SUMS \
+          sha256sum --check "$CHECKSUM_PATH" \
             || { echo "::error::Checksum verification failed for downloaded artifact"; exit 1; }
 
-          gh release create "${GITHUB_REF_NAME}" \
+          gh release create "$RELEASE_TAG" \
             "$ZIP_PATH" \
             "$CHECKSUM_PATH" \
             --verify-tag \
             --generate-notes \
-            --title "Font Changer ${GITHUB_REF_NAME}"
+            --title "Font Changer ${RELEASE_TAG}"
